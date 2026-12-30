@@ -428,3 +428,4 @@ marathon-app/
 
 **Q: My Supabase free project paused after inactivity.**
 - Supabase pauses free projects after 7 days of zero traffic. Simply open your Supabase dashboard a couple of days before the marathon and click **Restore project** — all your tables, settings, and images remain intact!
+# marathon-2027
