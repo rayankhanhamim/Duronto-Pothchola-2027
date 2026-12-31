@@ -35,11 +35,11 @@ export const DEFAULT_FIELDS_CONFIG = {
 };
 
 export const FONT_OPTIONS = [
-  { label: 'Montserrat (Modern)', value: 'Montserrat' },
-  { label: 'Poppins (Clean)', value: 'Poppins' },
-  { label: 'Inter (Minimal)', value: 'Inter' },
-  { label: 'Playfair Display (Classic)', value: 'Playfair Display' },
-  { label: 'Georgia (Serif)', value: 'Georgia' },
+  { label: 'Montserrat', value: 'Montserrat' },
+  { label: 'Poppins', value: 'Poppins' },
+  { label: 'Inter', value: 'Inter' },
+  { label: 'Playfair Display', value: 'Playfair Display' },
+  { label: 'Georgia', value: 'Georgia' },
 ];
 
 export function mergeFieldsConfig(raw) {
@@ -146,15 +146,15 @@ function drawFallbackBackground(ctx, canvas, width, height) {
   ctx.lineWidth = 3;
   ctx.strokeRect(64, 64, width - 128, height - 128);
 
-  ctx.fillStyle = '#6B7280';
-  ctx.font = '600 28px "Inter", sans-serif';
+  ctx.fillStyle = '#5A6B65';
+  ctx.font = '600 28px "IBM Plex Sans", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('CERTIFICATE OF COMPLETION', width / 2, 180);
+  ctx.fillText('FINISHER CERTIFICATE', width / 2, 180);
 
-  ctx.fillStyle = '#9CA3AF';
-  ctx.font = '400 20px "Inter", sans-serif';
+  ctx.fillStyle = '#5A6B65';
+  ctx.font = '400 20px "IBM Plex Sans", sans-serif';
   ctx.fillText(
-    'Upload your blank Canva certificate design in Admin -> Certificate Designer',
+    'Certificate template is loading. Please try again shortly.',
     width / 2,
     height - 110
   );

@@ -5,6 +5,8 @@ import { normalizeHex } from '../lib/timeUtils';
 const DEFAULT_BRAND = {
   header_text: 'Duronto Pothchola 2027',
   logo_url: '',
+  poster_url: '',
+  about_text: '',
   main_color_hex: '#0E473A',
   brand_color_hex: '#0E473A',
 };
@@ -20,8 +22,19 @@ function applyBrandCssVars(brand) {
   document.documentElement.style.setProperty('--color-main', main);
   document.documentElement.style.setProperty('--color-brand', accent);
   if (brand?.header_text) {
-    document.title = `${brand.header_text} — Timing & Certificates`;
+    document.title = brand.header_text;
   }
+}
+
+function mapRow(row) {
+  return {
+    header_text: row?.header_text || DEFAULT_BRAND.header_text,
+    logo_url: row?.logo_url || '',
+    poster_url: row?.poster_url || '',
+    about_text: row?.about_text || '',
+    main_color_hex: normalizeHex(row?.main_color_hex, DEFAULT_BRAND.main_color_hex),
+    brand_color_hex: normalizeHex(row?.brand_color_hex, DEFAULT_BRAND.brand_color_hex),
+  };
 }
 
 export function BrandProvider({ children }) {
@@ -34,17 +47,12 @@ export function BrandProvider({ children }) {
     }
     const { data, error } = await supabase
       .from('site_settings')
-      .select('header_text, logo_url, main_color_hex, brand_color_hex')
+      .select('*')
       .eq('id', 1)
       .maybeSingle();
 
     if (!error && data) {
-      const next = {
-        header_text: data.header_text || DEFAULT_BRAND.header_text,
-        logo_url: data.logo_url || '',
-        main_color_hex: normalizeHex(data.main_color_hex, DEFAULT_BRAND.main_color_hex),
-        brand_color_hex: normalizeHex(data.brand_color_hex, DEFAULT_BRAND.brand_color_hex),
-      };
+      const next = mapRow(data);
       setBrand(next);
       applyBrandCssVars(next);
     } else {
@@ -64,18 +72,7 @@ export function BrandProvider({ children }) {
         { event: '*', schema: 'public', table: 'site_settings' },
         (payload) => {
           if (payload.new) {
-            const next = {
-              header_text: payload.new.header_text || DEFAULT_BRAND.header_text,
-              logo_url: payload.new.logo_url || '',
-              main_color_hex: normalizeHex(
-                payload.new.main_color_hex,
-                DEFAULT_BRAND.main_color_hex
-              ),
-              brand_color_hex: normalizeHex(
-                payload.new.brand_color_hex,
-                DEFAULT_BRAND.brand_color_hex
-              ),
-            };
+            const next = mapRow(payload.new);
             setBrand(next);
             applyBrandCssVars(next);
           }

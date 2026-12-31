@@ -22,7 +22,10 @@
     color: var(--color-ink);
   }
 
-  h1, h2, h3, .font-display {
+  h1,
+  h2,
+  h3,
+  .font-display {
     font-family: 'Bricolage Grotesque', 'Hind Siliguri', system-ui, sans-serif;
     letter-spacing: -0.02em;
   }
@@ -35,54 +38,35 @@
   }
 }
 
-/* Subtle boxy architectural race-program grid across the canvas */
+/* Very light, uniform architectural grid across page canvas */
 .program-grid-bg {
   background-color: #FFFFFF;
-  position: relative;
-}
-
-.program-grid-bg::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
   background-image:
-    linear-gradient(to right, rgba(14, 71, 58, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(14, 71, 58, 0.055) 1px, transparent 1px);
-  background-size: 80px 80px;
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.25) 100%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.25) 100%);
+    linear-gradient(to right, rgba(14, 71, 58, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 71, 58, 0.04) 1px, transparent 1px);
+  background-size: 88px 88px;
 }
 
-.program-content {
-  position: relative;
-  z-index: 1;
-}
-
-/* 1–2px hairline multi-color divider echoing the race poster's accent stripes */
-.poster-stripe {
-  height: 2px;
-  width: 100%;
-  background: linear-gradient(
-    to right,
-    #0E473A 0%,
-    #0E473A 44%,
-    #D6FFE1 44%,
-    #D6FFE1 58%,
-    #D93829 58%,
-    #D93829 76%,
-    #14221E 76%,
-    #14221E 100%
-  );
-}
-
-/* Tabular numerals for crisp alignment on BIBs, finish times, and pace */
+/* Tabular numerals strictly for BIB numbers, times, pace & hex codes */
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Minimalist crisp scrollbars */
+/* Subtle live pulse dot strictly for active races */
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.animate-soft-pulse {
+  animation: soft-pulse 1.8s ease-in-out infinite;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -95,13 +79,4 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #8FA099;
-}
-
-/* Subtle live dot pulse (strictly for active/live state) */
-@keyframes soft-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-.animate-soft-pulse {
-  animation: soft-pulse 1.8s ease-in-out infinite;
 }

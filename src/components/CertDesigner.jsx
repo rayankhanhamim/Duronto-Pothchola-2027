@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Upload, Save, RotateCcw, Move, Eye } from 'lucide-react';
+import { Upload, Save, RotateCcw, Eye, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import HexColorInput from './HexColorInput';
 import {
   DEFAULT_FIELDS_CONFIG,
@@ -10,9 +10,9 @@ import {
 import { formatElapsedTime } from '../lib/timeUtils';
 
 const FIELD_META = [
-  { key: 'full_name', label: 'Runner Name' },
-  { key: 'bib_number', label: 'BIB Number' },
-  { key: 'finish_time', label: 'Finish Time (min)' },
+  { key: 'full_name', label: 'Runner name' },
+  { key: 'bib_number', label: 'Bib number' },
+  { key: 'finish_time', label: 'Finish time' },
 ];
 
 export default function CertDesigner({ settings, onUploadBackground, onSave, brandColor }) {
@@ -21,10 +21,11 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
   const [allowNameSave, setAllowNameSave] = useState(Boolean(settings?.allow_name_save));
   const [fields, setFields] = useState(() => mergeFieldsConfig(settings?.fields_config));
   const [selectedKey, setSelectedKey] = useState('full_name');
+  const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
-  const [sampleName, setSampleName] = useState('Rahim Uddin');
+  const [sampleName, setSampleName] = useState('Sample Runner');
   const [sampleBib, setSampleBib] = useState('1024');
   const [sampleSeconds, setSampleSeconds] = useState(1455);
   const [statusMsg, setStatusMsg] = useState('');
@@ -61,10 +62,19 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
     }));
   };
 
+  const nudge = (dx, dy) => {
+    const cur = fields[selectedKey];
+    updateField(selectedKey, {
+      xPct: Math.min(98, Math.max(2, Math.round((Number(cur.xPct) + dx) * 10) / 10)),
+      yPct: Math.min(98, Math.max(2, Math.round((Number(cur.yPct) + dy) * 10) / 10)),
+    });
+  };
+
   const handlePointerDown = (e, key) => {
     e.preventDefault();
     setSelectedKey(key);
     draggingRef.current = key;
+    setIsDragging(true);
     stageRef.current?.setPointerCapture?.(e.pointerId);
   };
 
@@ -72,8 +82,10 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
     const key = draggingRef.current;
     if (!key || !stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
-    const xPct = Math.min(98, Math.max(2, ((e.clientX - rect.left) / rect.width) * 100));
-    const yPct = Math.min(98, Math.max(2, ((e.clientY - rect.top) / rect.height) * 100));
+    let xPct = Math.min(98, Math.max(2, ((e.clientX - rect.left) / rect.width) * 100));
+    let yPct = Math.min(98, Math.max(2, ((e.clientY - rect.top) / rect.height) * 100));
+    // Gentle snap to center horizontally
+    if (Math.abs(xPct - 50) < 1.2) xPct = 50;
     updateField(key, {
       xPct: Math.round(xPct * 10) / 10,
       yPct: Math.round(yPct * 10) / 10,
@@ -82,6 +94,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
 
   const handlePointerUp = () => {
     draggingRef.current = null;
+    setIsDragging(false);
   };
 
   const handleFileChange = async (e) => {
@@ -93,7 +106,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
       const url = await onUploadBackground(file);
       if (url) {
         setBackgroundUrl(url);
-        setStatusMsg('Background uploaded. Click "Save Layout" to apply everywhere.');
+        setStatusMsg('Template uploaded. Click Save layout to publish.');
       }
     } catch (err) {
       setStatusMsg(`Upload failed: ${err.message}`);
@@ -112,7 +125,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
         allow_name_save: allowNameSave,
         fields_config: fields,
       });
-      setStatusMsg('Certificate layout saved successfully.');
+      setStatusMsg('Layout saved.');
     } catch (err) {
       setStatusMsg(`Save failed: ${err.message}`);
     } finally {
@@ -135,11 +148,11 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
   return (
     <div className="space-y-5">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-rule p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-rule rounded-lg p-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-2 px-3.5 py-2 border border-rule bg-paper hover:bg-mint-wash text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer transition">
-            <Upload className="w-3.5 h-3.5" />
-            {uploading ? 'Uploading...' : backgroundUrl ? 'Replace Canva Image' : 'Upload Canva PNG/JPG'}
+          <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-rule bg-paper hover:bg-rule/40 text-sm font-medium text-ink cursor-pointer transition">
+            <Upload className="w-4 h-4" />
+            {uploading ? 'Uploading...' : backgroundUrl ? 'Replace template' : 'Upload Canva PNG/JPG'}
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -152,16 +165,16 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
           <button
             type="button"
             onClick={() => setShowPreviewModal(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 border border-rule bg-white hover:bg-paper text-xs font-semibold uppercase tracking-wider text-ink transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-rule bg-white hover:bg-paper text-sm font-medium text-ink transition"
           >
-            <Eye className="w-3.5 h-3.5" />
-            High-Res Preview
+            <Eye className="w-4 h-4" />
+            Preview
           </button>
 
           <button
             type="button"
             onClick={() => setFields(mergeFieldsConfig(DEFAULT_FIELDS_CONFIG))}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono uppercase text-muted hover:text-ink hover:bg-paper transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs text-muted hover:text-ink hover:bg-paper transition"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
@@ -172,30 +185,29 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
           type="button"
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-white text-xs font-semibold uppercase tracking-wider transition disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-5 py-2 rounded-md text-white text-sm font-semibold transition disabled:opacity-50"
           style={{ backgroundColor: brandColor || '#0E473A' }}
         >
-          <Save className="w-3.5 h-3.5" />
-          {saving ? 'Saving...' : 'Save Layout'}
+          <Save className="w-4 h-4" />
+          {saving ? 'Saving...' : 'Save layout'}
         </button>
       </div>
 
       {statusMsg && (
-        <div className="px-4 py-2.5 bg-mint-wash border border-forest/20 text-xs font-medium text-forest">
+        <div className="px-4 py-2.5 rounded-lg bg-mint-wash border border-forest/20 text-sm text-forest">
           {statusMsg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 border border-rule bg-white">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Interactive Drag-and-Drop Stage */}
-        <div className="lg:col-span-8 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r border-rule bg-paper">
+        <div className="lg:col-span-8 bg-white border border-rule rounded-lg p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <p className="text-[11px] font-mono uppercase tracking-wider text-muted flex items-center gap-1.5">
-              <Move className="w-3.5 h-3.5" />
-              Drag any label onto your Canva template
+            <p className="text-xs text-muted">
+              Drag any label onto your Canva image. Snaps gently to horizontal center.
             </p>
-            <span className="text-[11px] font-mono tabular text-muted">
-              {selectedKey}: X {activeField.xPct}% · Y {activeField.yPct}%
+            <span className="text-xs font-mono tabular text-muted">
+              X {activeField.xPct}% · Y {activeField.yPct}%
             </span>
           </div>
 
@@ -204,7 +216,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="relative w-full overflow-hidden border border-rule bg-white select-none touch-none"
+            className="relative w-full overflow-hidden rounded-md border border-rule bg-paper select-none touch-none"
           >
             {backgroundUrl ? (
               <img
@@ -214,14 +226,26 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 draggable={false}
               />
             ) : (
-              <div className="w-full aspect-[1.414/1] flex flex-col items-center justify-center bg-white border border-dashed border-rule text-center p-6">
-                <p className="text-sm font-medium text-ink">
-                  No Canva background uploaded yet
-                </p>
+              <div className="w-full aspect-[1.414/1] flex flex-col items-center justify-center bg-white text-center p-6">
+                <p className="text-sm font-medium text-ink">No template uploaded yet</p>
                 <p className="text-xs text-muted mt-1">
-                  Upload a blank PNG/JPG exported from Canva — or drag labels on this A4 placeholder first.
+                  Upload a blank PNG or JPG exported from Canva.
                 </p>
               </div>
+            )}
+
+            {/* Center snap guides shown while dragging */}
+            {isDragging && (
+              <>
+                <div
+                  className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 border-l border-dashed border-ink/40"
+                  aria-hidden="true"
+                />
+                <div
+                  className="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 border-t border-dashed border-ink/25"
+                  aria-hidden="true"
+                />
+              </>
             )}
 
             {FIELD_META.map(({ key }) => {
@@ -239,9 +263,9 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 <div
                   key={key}
                   onPointerDown={(e) => handlePointerDown(e, key)}
-                  className={`absolute cursor-move px-2 py-0.5 whitespace-nowrap ${
+                  className={`absolute cursor-move px-2 py-0.5 rounded whitespace-nowrap ${
                     isSelected
-                      ? 'ring-2 ring-forest bg-mint/25'
+                      ? 'ring-2 ring-ink/70 bg-white/40'
                       : 'hover:ring-1 hover:ring-muted'
                   }`}
                   style={{
@@ -263,24 +287,22 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
         </div>
 
         {/* Properties Sidebar */}
-        <div className="lg:col-span-4 p-5 space-y-5 bg-white">
+        <div className="lg:col-span-4 bg-white border border-rule rounded-lg p-5 space-y-5">
           <div>
-            <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-muted mb-2">
-              Select Field
-            </p>
-            <div className="grid grid-cols-1 border-t border-l border-rule">
+            <p className="text-xs font-medium text-muted mb-2">Field</p>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-paper border border-rule">
               {FIELD_META.map(({ key, label }) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setSelectedKey(key)}
-                  className={`text-left px-3 py-2.5 text-xs font-semibold uppercase tracking-wider border-r border-b border-rule transition ${
+                  className={`px-2 py-1.5 rounded-md text-xs font-medium transition ${
                     selectedKey === key
-                      ? 'bg-forest text-white'
-                      : 'bg-paper text-ink hover:bg-mint-wash'
+                      ? 'bg-white text-ink shadow-sm border border-rule'
+                      : 'text-muted hover:text-ink'
                   }`}
                 >
-                  {label}
+                  {label.split(' ')[0]}
                 </button>
               ))}
             </div>
@@ -288,13 +310,11 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
 
           <div className="space-y-3 pt-4 border-t border-rule">
             <div>
-              <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                Font Family
-              </label>
+              <label className="block text-xs font-medium text-muted mb-1">Font</label>
               <select
                 value={activeField.fontFamily}
                 onChange={(e) => updateField(selectedKey, { fontFamily: e.target.value })}
-                className="w-full border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-forest"
+                className="w-full rounded-md border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-ink"
               >
                 {FONT_OPTIONS.map((f) => (
                   <option key={f.value} value={f.value}>
@@ -306,7 +326,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
+                <label className="block text-xs font-medium text-muted mb-1">
                   Size ({activeField.fontSize})
                 </label>
                 <input
@@ -317,18 +337,16 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   onChange={(e) =>
                     updateField(selectedKey, { fontSize: Number(e.target.value) })
                   }
-                  className="w-full mt-2 accent-forest"
+                  className="w-full mt-2 accent-ink"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                  Weight
-                </label>
+                <label className="block text-xs font-medium text-muted mb-1">Weight</label>
                 <select
                   value={activeField.fontWeight}
                   onChange={(e) => updateField(selectedKey, { fontWeight: e.target.value })}
-                  className="w-full border border-rule px-2.5 py-2 text-sm bg-white outline-none focus:border-forest"
+                  className="w-full rounded-md border border-rule px-2.5 py-2 text-sm bg-white outline-none focus:border-ink"
                 >
                   <option value="500">Medium</option>
                   <option value="600">SemiBold</option>
@@ -339,20 +357,18 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
             </div>
 
             <HexColorInput
-              label="Text Color (Hex)"
+              label="Text color"
               value={activeField.color}
               onChange={(hex) => updateField(selectedKey, { color: hex })}
             />
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                  Alignment
-                </label>
+                <label className="block text-xs font-medium text-muted mb-1">Alignment</label>
                 <select
                   value={activeField.align}
                   onChange={(e) => updateField(selectedKey, { align: e.target.value })}
-                  className="w-full border border-rule px-2.5 py-2 text-sm bg-white outline-none focus:border-forest"
+                  className="w-full rounded-md border border-rule px-2.5 py-2 text-sm bg-white outline-none focus:border-ink"
                 >
                   <option value="left">Left</option>
                   <option value="center">Center</option>
@@ -361,24 +377,30 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
               </div>
 
               <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                  Prefix
-                </label>
+                <label className="block text-xs font-medium text-muted mb-1">Prefix</label>
                 <input
                   type="text"
                   value={activeField.prefix || ''}
                   onChange={(e) => updateField(selectedKey, { prefix: e.target.value })}
                   placeholder="BIB #"
-                  className="w-full border border-rule px-2.5 py-2 text-sm outline-none focus:border-forest"
+                  className="w-full rounded-md border border-rule px-2.5 py-2 text-sm outline-none focus:border-ink"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                  X Position (%)
-                </label>
+            {/* Position & nudge arrows */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-muted">Position (%)</label>
+                <button
+                  type="button"
+                  onClick={() => updateField(selectedKey, { xPct: 50 })}
+                  className="text-xs text-muted hover:text-ink underline underline-offset-2"
+                >
+                  Center X
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <input
                   type="number"
                   step="0.5"
@@ -388,13 +410,8 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   onChange={(e) =>
                     updateField(selectedKey, { xPct: Number(e.target.value) })
                   }
-                  className="w-full border border-rule px-2.5 py-1.5 text-sm font-mono tabular outline-none focus:border-forest"
+                  className="w-full rounded-md border border-rule px-2.5 py-1.5 text-sm font-mono tabular outline-none focus:border-ink"
                 />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                  Y Position (%)
-                </label>
                 <input
                   type="number"
                   step="0.5"
@@ -404,21 +421,55 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   onChange={(e) =>
                     updateField(selectedKey, { yPct: Number(e.target.value) })
                   }
-                  className="w-full border border-rule px-2.5 py-1.5 text-sm font-mono tabular outline-none focus:border-forest"
+                  className="w-full rounded-md border border-rule px-2.5 py-1.5 text-sm font-mono tabular outline-none focus:border-ink"
                 />
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => nudge(-1, 0)}
+                  className="h-8 rounded-md border border-rule bg-paper hover:bg-rule/40 flex items-center justify-center"
+                  title="Move left 1%"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudge(1, 0)}
+                  className="h-8 rounded-md border border-rule bg-paper hover:bg-rule/40 flex items-center justify-center"
+                  title="Move right 1%"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudge(0, -1)}
+                  className="h-8 rounded-md border border-rule bg-paper hover:bg-rule/40 flex items-center justify-center"
+                  title="Move up 1%"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudge(0, 1)}
+                  className="h-8 rounded-md border border-rule bg-paper hover:bg-rule/40 flex items-center justify-center"
+                  title="Move down 1%"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           </div>
 
           <div className="space-y-3 pt-4 border-t border-rule">
             <div>
-              <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
-                Finish Time Format (Minutes)
+              <label className="block text-xs font-medium text-muted mb-1">
+                Finish time format
               </label>
               <select
                 value={timeFormat}
                 onChange={(e) => setTimeFormat(e.target.value)}
-                className="w-full border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-forest"
+                className="w-full rounded-md border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-ink"
               >
                 <option value="mm:ss_min">24:15 min</option>
                 <option value="mm:ss">24:15</option>
@@ -431,29 +482,26 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 type="checkbox"
                 checked={allowNameSave}
                 onChange={(e) => setAllowNameSave(e.target.checked)}
-                className="mt-0.5 accent-forest"
+                className="mt-0.5"
               />
               <span className="text-xs text-muted leading-relaxed">
-                Allow runners to <strong className="text-ink">save</strong> name spelling edits to database
-                (when unchecked, edits apply only to their downloaded file).
+                Let runners save name spelling edits back to the runner list.
               </span>
             </label>
           </div>
         </div>
       </div>
 
-      {/* High-Res Preview Modal */}
+      {/* Preview Modal */}
       {showPreviewModal && (
         <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-rule max-w-4xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-rule rounded-xl max-w-4xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-rule">
-              <h3 className="font-display font-bold text-base text-ink">
-                Exact Rendered Output Preview
-              </h3>
+              <h3 className="font-display font-bold text-base text-ink">Preview</h3>
               <button
                 type="button"
                 onClick={() => setShowPreviewModal(false)}
-                className="px-3 py-1.5 border border-rule bg-paper hover:bg-mint-wash text-xs font-mono uppercase"
+                className="px-3 py-1.5 rounded-md border border-rule bg-paper hover:bg-rule/40 text-xs font-medium"
               >
                 Close
               </button>
@@ -464,26 +512,26 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 type="text"
                 value={sampleName}
                 onChange={(e) => setSampleName(e.target.value)}
-                placeholder="Sample Name"
-                className="border border-rule px-3 py-2 text-sm outline-none focus:border-forest"
+                placeholder="Name"
+                className="rounded-md border border-rule px-3 py-2 text-sm outline-none focus:border-ink"
               />
               <input
                 type="text"
                 value={sampleBib}
                 onChange={(e) => setSampleBib(e.target.value)}
-                placeholder="Sample BIB"
-                className="border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-forest"
+                placeholder="Bib"
+                className="rounded-md border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-ink"
               />
               <input
                 type="number"
                 value={sampleSeconds}
                 onChange={(e) => setSampleSeconds(e.target.value)}
-                placeholder="Elapsed Seconds"
-                className="border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-forest"
+                placeholder="Seconds"
+                className="rounded-md border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-ink"
               />
             </div>
 
-            <div className="border border-rule bg-paper">
+            <div className="border border-rule rounded-md overflow-hidden bg-paper">
               <canvas ref={previewCanvasRef} className="w-full h-auto block" />
             </div>
           </div>

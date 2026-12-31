@@ -1,5 +1,4 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Award, BarChart3, Settings } from 'lucide-react';
 import { useBrand } from '../context/BrandContext';
 
 export default function SiteHeader({ compact = false }) {
@@ -7,63 +6,55 @@ export default function SiteHeader({ compact = false }) {
   const location = useLocation();
 
   const navItems = [
-    { to: '/results', label: 'Results', icon: BarChart3 },
-    { to: '/certificate', label: 'Certificate', icon: Award },
-    { to: '/admin', label: 'Admin', icon: Settings },
+    { to: '/results', label: 'Results' },
+    { to: '/certificate', label: 'Certificate' },
   ];
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-rule">
-      {/* Hairline multi-color editorial poster stripe */}
-      <div className="poster-stripe" aria-hidden="true" />
-
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <Link to="/" className="flex items-center gap-3 min-w-0 group">
+      <div
+        className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4"
+        style={{ height: compact ? '52px' : '68px' }}
+      >
+        {/* Wide image logo only (falls back to clean event name if no logo uploaded yet) */}
+        <Link to="/" className="flex items-center min-w-0 shrink">
           {brand.logo_url ? (
             <img
               src={brand.logo_url}
-              alt={brand.header_text}
-              className="h-9 w-9 object-contain bg-paper border border-rule shrink-0"
+              alt={brand.header_text || 'Event logo'}
+              className={`${compact ? 'h-8 max-w-[180px]' : 'h-10 sm:h-12 max-w-[220px] sm:max-w-[280px]'} w-auto object-contain`}
             />
           ) : (
-            <div
-              className="h-9 w-9 flex items-center justify-center text-white font-display font-bold text-sm tracking-tight shrink-0"
-              style={{ backgroundColor: brand.main_color_hex }}
-            >
-              {(brand.header_text || 'D').slice(0, 1).toUpperCase()}
-            </div>
-          )}
-
-          <div className="min-w-0 flex flex-col">
             <span
-              className="font-display font-bold tracking-tight text-sm sm:text-base leading-tight truncate"
+              className="font-display font-bold tracking-tight text-base sm:text-lg truncate"
               style={{ color: brand.main_color_hex }}
             >
               {brand.header_text}
             </span>
-            <span className="font-bangla text-[11px] text-muted leading-tight hidden sm:block truncate">
-              দুরন্ত পথচলা ২০২৭ · Official Race Program
-            </span>
-          </div>
+          )}
         </Link>
 
+        {/* Public nav only — Admin is hidden and accessed directly via /admin */}
         {!compact && (
-          <nav className="flex items-center gap-0 border border-rule divide-x divide-rule bg-white">
-            {navItems.map(({ to, label, icon: Icon }) => {
+          <nav className="flex items-center gap-5 sm:gap-7 shrink-0">
+            {navItems.map(({ to, label }) => {
               const active = location.pathname.startsWith(to);
               return (
                 <Link
                   key={to}
                   to={to}
-                  className={`inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 text-xs font-medium transition ${
+                  className={`py-1.5 text-sm font-medium border-b-2 transition ${
                     active
-                      ? 'text-white'
-                      : 'text-muted hover:bg-paper hover:text-ink'
+                      ? 'text-ink'
+                      : 'border-transparent text-muted hover:text-ink'
                   }`}
-                  style={active ? { backgroundColor: brand.main_color_hex } : undefined}
+                  style={
+                    active
+                      ? { borderColor: brand.main_color_hex, color: brand.main_color_hex }
+                      : undefined
+                  }
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{label}</span>
+                  {label}
                 </Link>
               );
             })}

@@ -40,7 +40,7 @@ export default function Checker() {
 
   const validate = useCallback(async () => {
     if (!token) {
-      setInvalidReason('Missing checker link token. Ask the admin for your personal checker URL.');
+      setInvalidReason('Missing link token. Ask the organizer for your checker link.');
       setLoading(false);
       return;
     }
@@ -48,7 +48,7 @@ export default function Checker() {
     setQueue(readQueue(token));
 
     if (!isSupabaseConfigured || !supabase) {
-      setInvalidReason('Supabase is not configured yet.');
+      setInvalidReason('Service unavailable right now. Please try again shortly.');
       setLoading(false);
       return;
     }
@@ -63,10 +63,10 @@ export default function Checker() {
       if (!data?.valid) {
         if (data?.reason === 'inactive') {
           setInvalidReason(
-            `This checker link (${data.name || 'Volunteer'}) has been turned off by the admin.`
+            `This link (${data.name || 'Volunteer'}) has been turned off by the organizer.`
           );
         } else {
-          setInvalidReason('Invalid checker link. Please check the URL sent by the admin.');
+          setInvalidReason('Invalid link. Please check the URL sent by the organizer.');
         }
         setLoading(false);
         return;
@@ -91,7 +91,7 @@ export default function Checker() {
           setChecker(JSON.parse(cached));
         } else {
           setInvalidReason(
-            'Could not verify checker link while offline. Open this link once with internet before the race.'
+            'Could not load while offline. Open this link once with internet before the race.'
           );
         }
       } catch {
@@ -149,7 +149,6 @@ export default function Checker() {
     validate();
   }, [validate]);
 
-  // Subscribe to race status changes so the phone locks immediately when Admin clicks End Race
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !checker?.category) return undefined;
     const ch = supabase
@@ -188,7 +187,6 @@ export default function Checker() {
 
   useEffect(() => {
     const tick = setInterval(() => {
-      setNowMs(Date.now());
       flushQueue();
     }, 5000);
 
@@ -213,23 +211,7 @@ export default function Checker() {
 
   const isRaceEnded = Boolean(checker?.end_time);
 
-  // Physical keyboard support (for tablets/laptops)
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (!checker || isRaceEnded) return;
-      if (e.key >= '0' && e.key <= '9') {
-        setBib((prev) => (prev.length < 6 ? `${prev}${e.key}` : prev));
-      } else if (e.key === 'Backspace') {
-        setBib((prev) => prev.slice(0, -1));
-      } else if (e.key === 'Enter' && bib.trim()) {
-        handleLog();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
-  const handleLog = async () => {
+  const handleLog = useCallback(async () => {
     const cleanBib = bib.trim();
     if (!cleanBib || isRaceEnded) return;
 
@@ -256,13 +238,13 @@ export default function Checker() {
     setLastFeedback({
       bibNumber: cleanBib,
       elapsedSeconds: localElapsed,
-      message: 'Saved locally — syncing...',
+      message: 'Saving...',
       synced: false,
     });
 
     if (navigator.vibrate) {
       try {
-        navigator.vibrate(25);
+        navigator.vibrate(20);
       } catch {
         // Ignore
       }
@@ -289,9 +271,7 @@ export default function Checker() {
           runnerName: data.runner_name || null,
           runnerFound: Boolean(data.runner_found),
           elapsedSeconds: data.elapsed_seconds ?? localElapsed,
-          message: data.runner_found
-            ? `Synced · ${data.runner_name}`
-            : 'Synced · BIB not in list (saved safely)',
+          message: data.runner_found ? data.runner_name : 'Saved (not on list)',
           synced: true,
         });
       } else if (!error && data?.error === 'race_ended') {
@@ -306,7 +286,7 @@ export default function Checker() {
         setLastFeedback({
           bibNumber: cleanBib,
           elapsedSeconds: localElapsed,
-          message: 'Race ended — entry was not added to frozen results',
+          message: 'Race ended — not saved',
           synced: false,
           rejected: true,
         });
@@ -315,11 +295,26 @@ export default function Checker() {
       setLastFeedback({
         bibNumber: cleanBib,
         elapsedSeconds: localElapsed,
-        message: 'Saved offline on phone — will auto-sync',
+        message: 'Saved offline — will sync automatically',
         synced: false,
       });
     }
-  };
+  }, [bib, checker, clockOffsetMs, isRaceEnded, token]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!checker || isRaceEnded) return;
+      if (e.key >= '0' && e.key <= '9') {
+        setBib((prev) => (prev.length < 6 ? `${prev}${e.key}` : prev));
+      } else if (e.key === 'Backspace') {
+        setBib((prev) => prev.slice(0, -1));
+      } else if (e.key === 'Enter' && bib.trim()) {
+        handleLog();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [checker, isRaceEnded, bib, handleLog]);
 
   const pendingCount = getPendingCount(queue.filter((i) => !i.rejected));
   const isRaceLive = Boolean(checker?.start_time && !checker?.end_time);
@@ -331,209 +326,199 @@ export default function Checker() {
     : null;
 
   return (
-    <div className="min-h-screen program-grid-bg flex flex-col">
-      <div className="program-content flex flex-col min-h-screen">
-        <SiteHeader compact />
+    <div className="min-h-screen bg-paper flex flex-col">
+      <SiteHeader compact />
 
-        <main className="flex-1 max-w-md w-full mx-auto px-4 py-5 space-y-4">
-          {loading ? (
-            <div className="bg-white border border-rule p-8 text-center text-xs font-mono uppercase tracking-wider text-muted">
-              Loading checker terminal...
-            </div>
-          ) : invalidReason ? (
-            <div className="bg-white border border-signal/40 p-6 text-center space-y-2">
-              <AlertTriangle className="w-7 h-7 text-signal mx-auto" />
-              <h1 className="font-display text-base font-bold text-ink">Checker Link Unavailable</h1>
-              <p className="text-sm text-muted">{invalidReason}</p>
-            </div>
-          ) : (
-            <>
-              {/* Checker Badge + Live Sync Status */}
-              <div className="flex items-center justify-between gap-2 bg-white border border-rule px-3.5 py-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="px-2 py-0.5 text-white text-[11px] font-mono font-bold uppercase tracking-wider shrink-0"
-                    style={{ backgroundColor: brand.main_color_hex }}
-                  >
-                    {checker.category.toUpperCase()}
-                  </span>
-                  <span className="text-sm font-semibold text-ink truncate">
-                    {checker.name}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={flushQueue}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider border shrink-0 transition ${
-                    pendingCount > 0 || !isOnline
-                      ? 'bg-red-50 text-signal border-signal/40'
-                      : 'bg-mint-wash text-forest border-forest/25'
-                  }`}
-                >
-                  {syncing ? (
-                    <RefreshCw className="w-3 h-3 animate-spin" />
-                  ) : isOnline ? (
-                    <Wifi className="w-3 h-3" />
-                  ) : (
-                    <WifiOff className="w-3 h-3" />
-                  )}
-                  {pendingCount > 0
-                    ? `Pending (${pendingCount})`
-                    : isOnline
-                      ? 'Synced'
-                      : 'Offline'}
-                </button>
-              </div>
-
-              {/* Elapsed Stopwatch */}
-              <div className="bg-white border border-rule px-4 py-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  {isRaceLive && (
-                    <span className="w-2 h-2 rounded-full bg-signal animate-soft-pulse" />
-                  )}
-                  <span className="text-[11px] font-mono uppercase tracking-[0.12em] text-muted">
-                    {checker.race_name} {isRaceEnded ? 'Final' : 'Elapsed'}
-                  </span>
-                </div>
+      <main className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-3.5">
+        {loading ? (
+          <div className="bg-white border border-rule rounded-lg p-8 text-center text-sm text-muted">
+            Loading...
+          </div>
+        ) : invalidReason ? (
+          <div className="bg-white border border-signal/35 rounded-lg p-6 text-center space-y-2">
+            <AlertTriangle className="w-7 h-7 text-signal mx-auto" />
+            <h1 className="font-display text-lg font-bold text-ink">Link unavailable</h1>
+            <p className="text-sm text-muted">{invalidReason}</p>
+          </div>
+        ) : (
+          <>
+            {/* Checker info + calm sync pill (Amber for pending/offline, NOT red) */}
+            <div className="flex items-center justify-between gap-2 bg-white border border-rule rounded-lg px-3.5 py-2.5">
+              <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className={`font-mono tabular font-bold text-lg ${
-                    isRaceLive ? 'text-signal' : 'text-ink'
-                  }`}
+                  className="px-2 py-0.5 rounded text-white text-xs font-bold shrink-0"
+                  style={{ backgroundColor: brand.main_color_hex }}
                 >
-                  {raceElapsed !== null ? formatElapsedTime(raceElapsed, 'mm:ss_min') : 'Not started'}
+                  {checker.category.toUpperCase()}
+                </span>
+                <span className="text-sm font-medium text-ink truncate">
+                  {checker.name}
                 </span>
               </div>
 
-              {/* Race Ended Banner */}
-              {isRaceEnded && (
-                <div className="border border-forest/30 bg-mint-wash px-4 py-3 flex items-start gap-2.5 text-forest">
-                  <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div className="text-xs leading-relaxed">
-                    <p className="font-semibold uppercase tracking-wider font-mono text-[11px]">
-                      Race Officially Ended
-                    </p>
-                    <p className="mt-0.5">
-                      Finalized {formatOfficialDate(checker.end_time)}. Results are locked; new taps are disabled.
-                    </p>
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={flushQueue}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shrink-0 transition ${
+                  pendingCount > 0 || !isOnline
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-mint-wash text-forest border-forest/20'
+                }`}
+              >
+                {syncing ? (
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                ) : isOnline ? (
+                  <Wifi className="w-3 h-3" />
+                ) : (
+                  <WifiOff className="w-3 h-3" />
+                )}
+                {pendingCount > 0
+                  ? `Waiting (${pendingCount})`
+                  : isOnline
+                    ? 'Synced'
+                    : 'Offline'}
+              </button>
+            </div>
 
-              {/* Big Touch Keypad */}
-              <BigKeypad
-                value={bib}
-                onChange={setBib}
-                onSubmit={handleLog}
-                accentColor={brand.brand_color_hex}
-                maxLength={6}
-                disabled={isRaceEnded}
-              />
+            {/* Race Clock */}
+            <div className="bg-white border border-rule rounded-lg px-4 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm text-muted">
+                {isRaceLive && (
+                  <span className="w-2 h-2 rounded-full bg-signal animate-soft-pulse" />
+                )}
+                <span>{isRaceEnded ? 'Final time' : `${checker.category.toUpperCase()} clock`}</span>
+              </div>
+              <span
+                className={`font-mono tabular font-bold text-lg ${
+                  isRaceLive ? 'text-signal' : 'text-ink'
+                }`}
+              >
+                {raceElapsed !== null ? formatElapsedTime(raceElapsed, 'mm:ss_min') : 'Not started'}
+              </span>
+            </div>
 
-              {/* Instant Feedback Card */}
-              {lastFeedback && (
-                <div
-                  className={`px-4 py-3 border text-sm flex items-center justify-between gap-2 ${
-                    lastFeedback.rejected
-                      ? 'bg-red-50 border-signal/40 text-signal'
-                      : lastFeedback.synced
-                        ? 'bg-mint-wash border-forest/25 text-forest'
-                        : 'bg-paper border-rule text-ink'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold font-mono tabular">
-                      BIB #{lastFeedback.bibNumber}{' '}
-                      {lastFeedback.elapsedSeconds !== null && (
-                        <span className="font-normal">
-                          · {formatElapsedTime(lastFeedback.elapsedSeconds, 'mm:ss_min')}
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs opacity-80 truncate">{lastFeedback.message}</p>
-                  </div>
-                  {lastFeedback.rejected ? (
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                  ) : lastFeedback.synced ? (
-                    <Check className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <Clock className="w-4 h-4 shrink-0 text-signal" />
-                  )}
-                </div>
-              )}
-
-              {/* Recent Taps List */}
-              <div className="bg-white border border-rule">
-                <div className="px-4 py-2.5 border-b border-rule bg-paper flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-semibold text-muted uppercase tracking-[0.12em]">
-                    Recent Taps ({queue.length})
-                  </span>
-                  {queue.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadTextFile(
-                          `checker-backup-${checker.category}-${Date.now()}.json`,
-                          JSON.stringify(queue, null, 2),
-                          'application/json'
-                        )
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-mono uppercase text-muted hover:text-ink"
-                    >
-                      <Download className="w-3 h-3" />
-                      Backup
-                    </button>
-                  )}
-                </div>
-                <div className="divide-y divide-rule max-h-56 overflow-y-auto">
-                  {queue.length === 0 ? (
-                    <p className="text-xs text-muted text-center py-6">
-                      Tap a BIB number above to record the first finisher.
-                    </p>
-                  ) : (
-                    queue.slice(0, 15).map((item) => (
-                      <div
-                        key={item.eventId}
-                        className="px-4 py-2.5 flex items-center justify-between text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-mono tabular font-bold text-ink">
-                            #{item.bibNumber}
-                          </span>
-                          {item.runnerName && (
-                            <span className="ml-2 text-muted truncate">
-                              {item.runnerName}
-                            </span>
-                          )}
-                          {item.rejected && (
-                            <span className="ml-2 text-[10px] font-mono uppercase text-signal">
-                              Rejected
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono tabular text-muted">
-                            {item.elapsedSeconds !== null
-                              ? formatElapsedTime(item.elapsedSeconds, 'mm:ss_min')
-                              : '—'}
-                          </span>
-                          {item.rejected ? (
-                            <AlertTriangle className="w-3.5 h-3.5 text-signal" />
-                          ) : item.synced ? (
-                            <Check className="w-3.5 h-3.5 text-forest" />
-                          ) : (
-                            <Clock className="w-3.5 h-3.5 text-signal" />
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
+            {/* Race Ended Notice */}
+            {isRaceEnded && (
+              <div className="rounded-lg border border-rule bg-white px-4 py-3 flex items-start gap-2.5 text-ink">
+                <Lock className="w-4 h-4 shrink-0 mt-0.5 text-muted" />
+                <div className="text-xs leading-relaxed">
+                  <p className="font-semibold">Race ended</p>
+                  <p className="text-muted mt-0.5">
+                    Closed {formatOfficialDate(checker.end_time)}. New entries are turned off.
+                  </p>
                 </div>
               </div>
-            </>
-          )}
-        </main>
-      </div>
+            )}
+
+            {/* Big Touch Keypad */}
+            <BigKeypad
+              value={bib}
+              onChange={setBib}
+              onSubmit={handleLog}
+              accentColor={brand.brand_color_hex}
+              maxLength={6}
+              disabled={isRaceEnded}
+            />
+
+            {/* Feedback */}
+            {lastFeedback && (
+              <div
+                className={`rounded-lg px-4 py-2.5 border text-sm flex items-center justify-between gap-2 ${
+                  lastFeedback.rejected
+                    ? 'bg-red-50 border-signal/35 text-signal'
+                    : lastFeedback.synced
+                      ? 'bg-mint-wash border-forest/20 text-forest'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold font-mono tabular">
+                    #{lastFeedback.bibNumber}{' '}
+                    {lastFeedback.elapsedSeconds !== null && (
+                      <span className="font-normal">
+                        · {formatElapsedTime(lastFeedback.elapsedSeconds, 'mm:ss_min')}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs opacity-90 truncate">{lastFeedback.message}</p>
+                </div>
+                {lastFeedback.rejected ? (
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                ) : lastFeedback.synced ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Clock className="w-4 h-4 shrink-0" />
+                )}
+              </div>
+            )}
+
+            {/* Recent entries */}
+            <div className="bg-white border border-rule rounded-lg overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-rule flex items-center justify-between">
+                <span className="text-xs font-semibold text-muted">
+                  Recent ({queue.length})
+                </span>
+                {queue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile(
+                        `checker-backup-${checker.category}-${Date.now()}.json`,
+                        JSON.stringify(queue, null, 2),
+                        'application/json'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export backup
+                  </button>
+                )}
+              </div>
+              <div className="divide-y divide-rule max-h-56 overflow-y-auto">
+                {queue.length === 0 ? (
+                  <p className="text-xs text-muted text-center py-6">
+                    Tap a bib number above to record the first finisher.
+                  </p>
+                ) : (
+                  queue.slice(0, 15).map((item) => (
+                    <div
+                      key={item.eventId}
+                      className="px-4 py-2.5 flex items-center justify-between text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono tabular font-semibold text-ink">
+                          #{item.bibNumber}
+                        </span>
+                        {item.runnerName && (
+                          <span className="ml-2 text-muted truncate">{item.runnerName}</span>
+                        )}
+                        {item.rejected && (
+                          <span className="ml-2 text-signal font-medium">Rejected</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono tabular text-muted">
+                          {item.elapsedSeconds !== null
+                            ? formatElapsedTime(item.elapsedSeconds, 'mm:ss_min')
+                            : '—'}
+                        </span>
+                        {item.rejected ? (
+                          <AlertTriangle className="w-3.5 h-3.5 text-signal" />
+                        ) : item.synced ? (
+                          <Check className="w-3.5 h-3.5 text-forest" />
+                        ) : (
+                          <Clock className="w-3.5 h-3.5 text-amber-600" />
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </main>
     </div>
   );
 }
