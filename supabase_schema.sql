@@ -48,11 +48,11 @@ create table if not exists public.runners (
 create index if not exists idx_runners_category on public.runners(category);
 create index if not exists idx_runners_bib on public.runners(bib_number);
 
--- 1c. Volunteer Checkers (unlimited, separate links for 3K and 6K)
+-- 1c. Volunteer Checkers (unlimited, universal links — category auto-matched by runner BIB)
 create table if not exists public.checkers (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  category text not null check (category in ('3k', '6k')),
+  category text not null default 'all' check (category in ('all', '3k', '6k')),
   token text not null unique,
   is_active boolean not null default true,
   created_at timestamptz not null default now()
@@ -243,7 +243,7 @@ as $$
   select now();
 $$;
 
--- 4b. Validate a volunteer checker token (returns checker + race metadata)
+-- 4b. Validate a volunteer checker token (returns checker + ALL races metadata)
 create or replace function public.validate_checker(p_token text)
 returns jsonb
 language plpgsql
@@ -253,7 +253,7 @@ set search_path = public
 as $$
 declare
   v_checker public.checkers%rowtype;
-  v_race public.races%rowtype;
+  v_races jsonb;
 begin
   select * into v_checker
   from public.checkers
@@ -268,27 +268,77 @@ begin
     return jsonb_build_object('valid', false, 'reason', 'inactive', 'name', v_checker.name);
   end if;
 
-  select * into v_race
-  from public.races
-  where id = v_checker.category;
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', r.id,
+        'name', r.name,
+        'distance_km', r.distance_km,
+        'start_time', r.start_time,
+        'end_time', r.end_time
+      )
+      order by r.id
+    ),
+    '[]'::jsonb
+  )
+  into v_races
+  from public.races r;
 
   return jsonb_build_object(
     'valid', true,
     'id', v_checker.id,
     'name', v_checker.name,
     'category', v_checker.category,
-    'race_name', v_race.name,
-    'distance_km', v_race.distance_km,
-    'start_time', v_race.start_time,
-    'end_time', v_race.end_time,
+    'races', v_races,
     'server_time', now()
   );
 end;
 $$;
 
+-- 4b2. Get minimal runner roster for active checker phone (NO WhatsApp numbers exposed!)
+-- Enables instant online & offline BIB validation before activating Save button.
+create or replace function public.get_checker_roster(p_token text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_checker public.checkers%rowtype;
+  v_roster jsonb;
+begin
+  select * into v_checker
+  from public.checkers
+  where token = trim(coalesce(p_token, ''))
+    and is_active = true
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'invalid_or_inactive_checker', 'runners', '[]'::jsonb);
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'bib_number', rn.bib_number,
+        'full_name', rn.full_name,
+        'category', rn.category
+      )
+      order by rn.bib_number
+    ),
+    '[]'::jsonb
+  )
+  into v_roster
+  from public.runners rn;
+
+  return jsonb_build_object('ok', true, 'runners', v_roster);
+end;
+$$;
+
 -- 4c. Log a finish from a volunteer phone (NO duplicate bib blocking)
--- Rejects new taps recorded AFTER race.end_time so official ended results stay frozen,
--- while still accepting offline taps captured BEFORE end_time.
+-- ALWAYS resolves category from public.runners by bib_number (never from checker).
+-- Rejects unknown bibs ('invalid_bib') and taps recorded AFTER that runner's race end_time.
 create or replace function public.log_finish(
   p_token text,
   p_bib text,
@@ -323,7 +373,17 @@ begin
     return jsonb_build_object('ok', false, 'error', 'invalid_or_inactive_checker');
   end if;
 
-  select * into v_race from public.races where id = v_checker.category;
+  -- Strictly validate BIB against registered runners & use the RUNNER's real category
+  select * into v_runner from public.runners where bib_number = v_clean_bib limit 1;
+  if not found then
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'invalid_bib',
+      'bib_number', v_clean_bib
+    );
+  end if;
+
+  select * into v_race from public.races where id = v_runner.category;
   v_tap_ts := coalesce(p_timestamp, now());
 
   -- Idempotent insert ONLY on client_event_id (for safe offline retry)
@@ -335,6 +395,7 @@ begin
     return jsonb_build_object(
       'ok', false,
       'error', 'race_ended',
+      'category', v_runner.category,
       'end_time', v_race.end_time
     );
   end if;
@@ -342,16 +403,14 @@ begin
   if v_log.id is null then
     insert into public.finish_logs (bib_number, category, checker_id, client_event_id, finish_timestamp)
     values (
-      v_clean_bib,
-      v_checker.category,
+      v_runner.bib_number,
+      v_runner.category,
       v_checker.id,
       nullif(trim(coalesce(p_event_id, '')), ''),
       v_tap_ts
     )
     returning * into v_log;
   end if;
-
-  select * into v_runner from public.runners where bib_number = v_clean_bib limit 1;
 
   if v_race.start_time is not null then
     v_elapsed := greatest(0, extract(epoch from (v_log.finish_timestamp - v_race.start_time))::numeric);
@@ -366,8 +425,8 @@ begin
     'category', v_log.category,
     'finish_timestamp', v_log.finish_timestamp,
     'elapsed_seconds', v_elapsed,
-    'runner_found', (v_runner.id is not null),
-    'runner_name', coalesce(v_runner.full_name, null)
+    'runner_found', true,
+    'runner_name', v_runner.full_name
   );
 end;
 $$;
@@ -576,6 +635,7 @@ grant select, insert, update, delete on table public.runners, public.checkers, p
 grant select on public.public_results to anon, authenticated;
 grant execute on function public.get_server_time() to anon, authenticated;
 grant execute on function public.validate_checker(text) to anon, authenticated;
+grant execute on function public.get_checker_roster(text) to anon, authenticated;
 grant execute on function public.log_finish(text, text, timestamptz, text) to anon, authenticated;
 grant execute on function public.verify_certificate(text, text) to anon, authenticated;
 grant execute on function public.update_runner_name_by_cert(text, text, text) to anon, authenticated;

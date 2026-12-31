@@ -7,6 +7,9 @@ export default function BigKeypad({
   accentColor = '#0E473A',
   maxLength = 6,
   disabled = false,
+  canSave = false,
+  statusTone = 'neutral', // 'neutral' | 'valid' | 'invalid' | 'ended'
+  statusText = '',
 }) {
   const append = (digit) => {
     if (disabled) return;
@@ -26,22 +29,44 @@ export default function BigKeypad({
 
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
+  const borderClass =
+    statusTone === 'invalid'
+      ? 'border-signal'
+      : statusTone === 'valid'
+        ? 'border-forest'
+        : 'border-rule';
+
+  const statusTextClass =
+    statusTone === 'invalid'
+      ? 'text-signal'
+      : statusTone === 'valid'
+        ? 'text-forest'
+        : statusTone === 'ended'
+          ? 'text-amber-800'
+          : 'text-muted';
+
   return (
     <div className={`select-none space-y-2 ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
-      {/* BIB display */}
-      <div className="bg-white border border-rule rounded-lg px-4 py-4 flex items-center justify-between">
-        <span className="text-xs font-medium text-muted">Bib</span>
-        <span className="text-4xl font-bold tracking-[0.1em] font-mono tabular text-ink min-h-[2.5rem] flex items-center">
-          {value || <span className="text-rule">0000</span>}
-        </span>
-        <button
-          type="button"
-          onClick={clear}
-          disabled={!value || disabled}
-          className="text-xs font-medium text-muted hover:text-ink disabled:opacity-30 px-2 py-1"
-        >
-          Clear
-        </button>
+      {/* BIB display with live runner validation */}
+      <div className={`bg-white border-2 ${borderClass} rounded-lg px-4 pt-3.5 pb-3 transition-colors`}>
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-muted">Bib</span>
+          <span className="text-4xl font-bold tracking-[0.1em] font-mono tabular text-ink min-h-[2.5rem] flex items-center">
+            {value || <span className="text-rule">0000</span>}
+          </span>
+          <button
+            type="button"
+            onClick={clear}
+            disabled={!value || disabled}
+            className="text-xs font-medium text-muted hover:text-ink disabled:opacity-30 px-2 py-1"
+          >
+            Clear
+          </button>
+        </div>
+
+        <p className={`text-xs mt-1.5 min-h-[1.125rem] text-center font-medium truncate ${statusTextClass}`}>
+          {statusText || (value ? '' : 'Enter a registered bib number')}
+        </p>
       </div>
 
       {/* Tactile touch keypad */}
@@ -80,9 +105,9 @@ export default function BigKeypad({
         <button
           type="button"
           onClick={onSubmit}
-          disabled={disabled || !value.trim()}
-          className="h-16 rounded-lg text-white font-semibold text-base active:opacity-90 transition disabled:opacity-35"
-          style={{ backgroundColor: accentColor }}
+          disabled={disabled || !canSave}
+          className="h-16 rounded-lg text-white font-semibold text-base active:opacity-90 transition disabled:bg-rule disabled:text-muted disabled:opacity-100 disabled:cursor-not-allowed"
+          style={!disabled && canSave ? { backgroundColor: accentColor } : undefined}
         >
           Save
         </button>

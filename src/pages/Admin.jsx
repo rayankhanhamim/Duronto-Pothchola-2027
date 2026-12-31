@@ -109,7 +109,6 @@ export default function Admin() {
   const [editingRunner, setEditingRunner] = useState(null);
 
   const [newCheckerName, setNewCheckerName] = useState('');
-  const [newCheckerCat, setNewCheckerCat] = useState('3k');
   const [copiedId, setCopiedId] = useState('');
 
   const [logFilterCat, setLogFilterCat] = useState('all');
@@ -457,7 +456,7 @@ export default function Admin() {
     showToast('CSV exported.');
   };
 
-  // Checkers actions
+  // Checkers actions (universal — category is auto-matched from each runner's BIB)
   const handleAddChecker = async (e) => {
     e.preventDefault();
     const name = newCheckerName.trim();
@@ -465,13 +464,20 @@ export default function Admin() {
     const token = generateToken(10);
     const { error } = await supabase.from('checkers').insert({
       name,
-      category: newCheckerCat,
+      category: 'all',
       token,
       is_active: true,
     });
-    if (error) return showToast(`Error: ${error.message}`);
+    if (error) {
+      if (/checkers_category_check/.test(error.message || '')) {
+        return showToast(
+          'Run the updated checkers SQL snippet in Supabase SQL Editor first.'
+        );
+      }
+      return showToast(`Error: ${error.message}`);
+    }
     setNewCheckerName('');
-    showToast(`Added ${name} (${newCheckerCat.toUpperCase()}).`);
+    showToast(`Added ${name}.`);
     loadAll();
   };
 
@@ -492,7 +498,7 @@ export default function Admin() {
   };
 
   const getCheckerUrl = (checker) =>
-    `${window.location.origin}/checker?cat=${checker.category}&token=${checker.token}`;
+    `${window.location.origin}/checker?token=${checker.token}`;
 
   const handleCopyCheckerLink = async (checker) => {
     const url = getCheckerUrl(checker);
@@ -1252,20 +1258,9 @@ export default function Admin() {
                   type="text"
                   value={newCheckerName}
                   onChange={(e) => setNewCheckerName(e.target.value)}
-                  placeholder="Tanvir (3K gate)"
+                  placeholder="Tanvir (Finish Line 1)"
                   className="w-full rounded-lg border border-rule px-3.5 py-2.5 text-sm outline-none focus:border-ink"
                 />
-              </div>
-              <div className="sm:w-36">
-                <label className="block text-xs font-medium text-muted mb-1">Category</label>
-                <select
-                  value={newCheckerCat}
-                  onChange={(e) => setNewCheckerCat(e.target.value)}
-                  className="w-full rounded-lg border border-rule px-3 py-2.5 text-sm bg-white outline-none focus:border-ink"
-                >
-                  <option value="3k">3K</option>
-                  <option value="6k">6K</option>
-                </select>
               </div>
               <button
                 type="submit"
@@ -1276,6 +1271,10 @@ export default function Admin() {
                 Create link
               </button>
             </form>
+
+            <p className="text-xs text-muted">
+              Every checker link works for <strong>both 3K and 6K runners</strong>. Each bib is automatically filed under the runner&apos;s registered category, and Save stays disabled if a bib number doesn&apos;t exist.
+            </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {checkers.length === 0 ? (
@@ -1296,10 +1295,10 @@ export default function Admin() {
                         <div>
                           <div className="flex items-center gap-2 mb-0.5">
                             <span
-                              className="px-2 py-0.5 rounded text-[11px] font-bold uppercase text-white"
+                              className="px-2 py-0.5 rounded text-[11px] font-semibold text-white"
                               style={{ backgroundColor: brand.main_color_hex }}
                             >
-                              {c.category}
+                              All runners
                             </span>
                             <span className="text-xs text-muted">
                               {c.is_active ? 'Active' : 'Disabled'}
@@ -1351,7 +1350,7 @@ export default function Admin() {
 
                       <a
                         href={`https://wa.me/?text=${encodeURIComponent(
-                          `${brand.header_text} — Your ${c.category.toUpperCase()} checker link (${c.name}):\n${url}\n\nOpen this once with internet before the race starts.`
+                          `${brand.header_text} — Your checker link (${c.name}):\n${url}\n\nOpen this once with internet before the race starts.`
                         )}`}
                         target="_blank"
                         rel="noreferrer"

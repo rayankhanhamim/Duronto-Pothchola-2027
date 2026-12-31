@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Wifi, WifiOff, RefreshCw, Check, Clock, Download, AlertTriangle, Lock } from 'lucide-react';
 import SiteHeader from '../components/SiteHeader';
@@ -10,7 +10,6 @@ import {
   elapsedSecondsBetween,
   generateEventId,
   downloadTextFile,
-  formatOfficialDate,
 } from '../lib/timeUtils';
 import {
   readQueue,
@@ -19,24 +18,65 @@ import {
   getPendingCount,
 } from '../lib/offlineQueue';
 
+function buildRosterMap(list) {
+  const map = {};
+  (list || []).forEach((r) => {
+    if (r?.bib_number) {
+      map[String(r.bib_number).trim()] = {
+        bib_number: String(r.bib_number).trim(),
+        full_name: r.full_name || '',
+        category: r.category || '3k',
+      };
+    }
+  });
+  return map;
+}
+
 export default function Checker() {
   const { brand } = useBrand();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') || '';
 
   const [checker, setChecker] = useState(null);
+  const [races, setRaces] = useState({});
+  const [rosterMap, setRosterMap] = useState({});
+  const [rosterLoaded, setRosterLoaded] = useState(false);
   const [invalidReason, setInvalidReason] = useState('');
   const [loading, setLoading] = useState(true);
   const [bib, setBib] = useState('');
   const [queue, setQueue] = useState([]);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [syncing, setSyncing] = useState(false);
+  const [refreshingRoster, setRefreshingRoster] = useState(false);
   const [lastFeedback, setLastFeedback] = useState(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [nowMs, setNowMs] = useState(Date.now());
 
   const syncingRef = useRef(false);
   const cacheKey = `marathon_checker_meta_${token}`;
+  const rosterCacheKey = `marathon_roster_${token}`;
+
+  const loadRoster = useCallback(async () => {
+    if (!token || !isSupabaseConfigured || !supabase) return;
+    setRefreshingRoster(true);
+    try {
+      const { data, error } = await supabase.rpc('get_checker_roster', { p_token: token });
+      if (!error && data?.ok && Array.isArray(data.runners)) {
+        const nextMap = buildRosterMap(data.runners);
+        setRosterMap(nextMap);
+        setRosterLoaded(true);
+        try {
+          localStorage.setItem(rosterCacheKey, JSON.stringify(data.runners));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    } catch {
+      // Keep cached roster silently when offline
+    } finally {
+      setRefreshingRoster(false);
+    }
+  }, [token, rosterCacheKey]);
 
   const validate = useCallback(async () => {
     if (!token) {
@@ -46,6 +86,17 @@ export default function Checker() {
     }
 
     setQueue(readQueue(token));
+
+    // Load cached roster immediately so offline validation works instantly
+    try {
+      const cachedRoster = localStorage.getItem(rosterCacheKey);
+      if (cachedRoster) {
+        setRosterMap(buildRosterMap(JSON.parse(cachedRoster)));
+        setRosterLoaded(true);
+      }
+    } catch {
+      // Ignore cache read error
+    }
 
     if (!isSupabaseConfigured || !supabase) {
       setInvalidReason('Service unavailable right now. Please try again shortly.');
@@ -78,17 +129,42 @@ export default function Checker() {
         setClockOffsetMs(serverMs - midpoint);
       }
 
-      setChecker(data);
-      try {
-        localStorage.setItem(cacheKey, JSON.stringify(data));
-      } catch {
-        // Ignore storage error
+      // Normalize both new (data.races array) and legacy (single race fields) responses
+      const raceMap = {};
+      if (Array.isArray(data.races) && data.races.length > 0) {
+        data.races.forEach((r) => {
+          raceMap[r.id] = r;
+        });
+      } else if (data.category && data.category !== 'all') {
+        raceMap[data.category] = {
+          id: data.category,
+          name: data.race_name || `${data.category.toUpperCase()} Run`,
+          distance_km: data.distance_km,
+          start_time: data.start_time,
+          end_time: data.end_time,
+        };
       }
+
+      setChecker({ id: data.id, name: data.name });
+      setRaces(raceMap);
+
+      try {
+        localStorage.setItem(
+          cacheKey,
+          JSON.stringify({ id: data.id, name: data.name, races: raceMap })
+        );
+      } catch {
+        // Ignore
+      }
+
+      await loadRoster();
     } catch {
       try {
         const cached = localStorage.getItem(cacheKey);
         if (cached) {
-          setChecker(JSON.parse(cached));
+          const parsed = JSON.parse(cached);
+          setChecker({ id: parsed.id, name: parsed.name });
+          setRaces(parsed.races || {});
         } else {
           setInvalidReason(
             'Could not load while offline. Open this link once with internet before the race.'
@@ -100,7 +176,7 @@ export default function Checker() {
     } finally {
       setLoading(false);
     }
-  }, [token, cacheKey]);
+  }, [token, cacheKey, rosterCacheKey, loadRoster]);
 
   const flushQueue = useCallback(async () => {
     if (!token || !isSupabaseConfigured || !supabase || syncingRef.current) return;
@@ -123,8 +199,9 @@ export default function Checker() {
         if (!error && data?.ok) {
           const updated = updateTap(token, item.eventId, {
             synced: true,
-            runnerName: data.runner_name || null,
-            runnerFound: Boolean(data.runner_found),
+            category: data.category || item.category,
+            runnerName: data.runner_name || item.runnerName || null,
+            runnerFound: true,
             elapsedSeconds: data.elapsed_seconds,
           });
           setQueue(updated);
@@ -133,6 +210,13 @@ export default function Checker() {
             synced: false,
             rejected: true,
             rejectReason: 'Race already ended',
+          });
+          setQueue(updated);
+        } else if (!error && data?.error === 'invalid_bib') {
+          const updated = updateTap(token, item.eventId, {
+            synced: false,
+            rejected: true,
+            rejectReason: 'Bib not found',
           });
           setQueue(updated);
         }
@@ -149,29 +233,25 @@ export default function Checker() {
     validate();
   }, [validate]);
 
+  // Listen to Realtime changes for ALL races (3K & 6K)
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !checker?.category) return undefined;
+    if (!isSupabaseConfigured || !supabase || !checker) return undefined;
     const ch = supabase
-      .channel(`checker_race_${checker.category}`)
+      .channel('checker_all_races')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'races', filter: `id=eq.${checker.category}` },
+        { event: '*', schema: 'public', table: 'races' },
         (payload) => {
-          if (payload.new) {
-            setChecker((prev) => {
-              const next = prev
-                ? {
-                    ...prev,
-                    start_time: payload.new.start_time,
-                    end_time: payload.new.end_time,
-                  }
-                : prev;
-              if (next) {
-                try {
-                  localStorage.setItem(cacheKey, JSON.stringify(next));
-                } catch {
-                  // Ignore
-                }
+          if (payload.new?.id) {
+            setRaces((prev) => {
+              const next = { ...prev, [payload.new.id]: payload.new };
+              try {
+                localStorage.setItem(
+                  cacheKey,
+                  JSON.stringify({ id: checker.id, name: checker.name, races: next })
+                );
+              } catch {
+                // Ignore
               }
               return next;
             });
@@ -183,17 +263,23 @@ export default function Checker() {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [checker?.category, cacheKey]);
+  }, [checker, cacheKey]);
 
+  // Auto-sync queue & periodic roster refresh
   useEffect(() => {
-    const tick = setInterval(() => {
+    const syncTick = setInterval(() => {
       flushQueue();
     }, 5000);
+
+    const rosterTick = setInterval(() => {
+      if (navigator.onLine) loadRoster();
+    }, 60000);
 
     const fastTick = setInterval(() => setNowMs(Date.now()), 1000);
 
     const handleOnline = () => {
       setIsOnline(true);
+      loadRoster();
       flushQueue();
     };
     const handleOffline = () => setIsOnline(false);
@@ -202,43 +288,102 @@ export default function Checker() {
     window.addEventListener('offline', handleOffline);
 
     return () => {
-      clearInterval(tick);
+      clearInterval(syncTick);
+      clearInterval(rosterTick);
       clearInterval(fastTick);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [flushQueue]);
+  }, [flushQueue, loadRoster]);
 
-  const isRaceEnded = Boolean(checker?.end_time);
+  const raceList = useMemo(() => {
+    const items = Object.values(races);
+    items.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    return items;
+  }, [races]);
+
+  const allRacesEnded =
+    raceList.length > 0 && raceList.every((r) => Boolean(r.end_time));
+
+  // Live BIB validation before Save activates
+  const validation = useMemo(() => {
+    const cleanBib = bib.trim();
+    if (!cleanBib) {
+      return { canSave: false, tone: 'neutral', text: '', runner: null };
+    }
+    if (!rosterLoaded) {
+      return {
+        canSave: false,
+        tone: 'neutral',
+        text: 'Loading runner list...',
+        runner: null,
+      };
+    }
+
+    const runner = rosterMap[cleanBib];
+    if (!runner) {
+      return {
+        canSave: false,
+        tone: 'invalid',
+        text: `Bib #${cleanBib} not found — check the number`,
+        runner: null,
+      };
+    }
+
+    const catRace = races[runner.category];
+    if (catRace?.end_time) {
+      return {
+        canSave: false,
+        tone: 'ended',
+        text: `${runner.full_name} (${runner.category.toUpperCase()}) — race ended`,
+        runner,
+      };
+    }
+
+    return {
+      canSave: true,
+      tone: 'valid',
+      text: `${runner.full_name} · ${runner.category.toUpperCase()}`,
+      runner,
+    };
+  }, [bib, rosterLoaded, rosterMap, races]);
 
   const handleLog = useCallback(async () => {
     const cleanBib = bib.trim();
-    if (!cleanBib || isRaceEnded) return;
+    if (!cleanBib || !validation.canSave || !validation.runner) {
+      // Keep wrong bib on screen so the volunteer can see and fix it
+      return;
+    }
 
+    const runner = validation.runner;
+    const catRace = races[runner.category];
     const correctedMs = Date.now() + clockOffsetMs;
     const timestampIso = new Date(correctedMs).toISOString();
-    const localElapsed = checker?.start_time
-      ? elapsedSecondsBetween(checker.start_time, correctedMs)
+    const localElapsed = catRace?.start_time
+      ? elapsedSecondsBetween(catRace.start_time, correctedMs)
       : null;
 
     const entry = {
       eventId: generateEventId(),
-      bibNumber: cleanBib,
-      category: checker?.category || '3k',
+      bibNumber: runner.bib_number,
+      category: runner.category,
       timestampIso,
       elapsedSeconds: localElapsed,
       synced: false,
-      runnerName: null,
-      runnerFound: null,
+      runnerName: runner.full_name,
+      runnerFound: true,
     };
 
+    // Save silently into phone localStorage first (no permission needed)
     const nextQueue = enqueueTap(token, entry);
     setQueue(nextQueue);
     setBib('');
     setLastFeedback({
-      bibNumber: cleanBib,
+      bibNumber: runner.bib_number,
+      category: runner.category,
+      runnerName: runner.full_name,
       elapsedSeconds: localElapsed,
-      message: 'Saving...',
+      message: `${runner.full_name} (${runner.category.toUpperCase()}) — saving...`,
       synced: false,
     });
 
@@ -261,21 +406,34 @@ export default function Checker() {
       if (!error && data?.ok) {
         const updated = updateTap(token, entry.eventId, {
           synced: true,
-          runnerName: data.runner_name || null,
-          runnerFound: Boolean(data.runner_found),
+          category: data.category || runner.category,
+          runnerName: data.runner_name || runner.full_name,
+          runnerFound: true,
           elapsedSeconds: data.elapsed_seconds ?? localElapsed,
         });
         setQueue(updated);
         setLastFeedback({
-          bibNumber: cleanBib,
-          runnerName: data.runner_name || null,
-          runnerFound: Boolean(data.runner_found),
+          bibNumber: runner.bib_number,
+          category: data.category || runner.category,
+          runnerName: data.runner_name || runner.full_name,
           elapsedSeconds: data.elapsed_seconds ?? localElapsed,
-          message: data.runner_found ? data.runner_name : 'Saved (not on list)',
+          message: `${data.runner_name || runner.full_name} · ${String(data.category || runner.category).toUpperCase()}`,
           synced: true,
         });
+      } else if (!error && data?.error === 'invalid_bib') {
+        // Keep wrong number visible & remove from pending queue so it never uploads
+        const cleaned = readQueue(token).filter((i) => i.eventId !== entry.eventId);
+        localStorage.setItem(`marathon_queue_${token}`, JSON.stringify(cleaned));
+        setQueue(cleaned);
+        setBib(cleanBib);
+        setLastFeedback({
+          bibNumber: cleanBib,
+          message: `Bib #${cleanBib} not found in runner list`,
+          synced: false,
+          rejected: true,
+        });
+        loadRoster();
       } else if (!error && data?.error === 'race_ended') {
-        setChecker((prev) => (prev ? { ...prev, end_time: data.end_time } : prev));
         setQueue(
           updateTap(token, entry.eventId, {
             synced: false,
@@ -285,51 +443,45 @@ export default function Checker() {
         );
         setLastFeedback({
           bibNumber: cleanBib,
-          elapsedSeconds: localElapsed,
-          message: 'Race ended — not saved',
+          message: `${runner.category.toUpperCase()} race ended — not saved`,
           synced: false,
           rejected: true,
         });
       }
     } catch {
       setLastFeedback({
-        bibNumber: cleanBib,
+        bibNumber: runner.bib_number,
+        category: runner.category,
         elapsedSeconds: localElapsed,
-        message: 'Saved offline — will sync automatically',
+        message: `${runner.full_name} · saved offline`,
         synced: false,
       });
     }
-  }, [bib, checker, clockOffsetMs, isRaceEnded, token]);
+  }, [bib, validation, races, clockOffsetMs, token, loadRoster]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (!checker || isRaceEnded) return;
+      if (!checker || allRacesEnded) return;
       if (e.key >= '0' && e.key <= '9') {
         setBib((prev) => (prev.length < 6 ? `${prev}${e.key}` : prev));
       } else if (e.key === 'Backspace') {
         setBib((prev) => prev.slice(0, -1));
-      } else if (e.key === 'Enter' && bib.trim()) {
+      } else if (e.key === 'Enter' && validation.canSave) {
         handleLog();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [checker, isRaceEnded, bib, handleLog]);
+  }, [checker, allRacesEnded, validation.canSave, handleLog]);
 
   const pendingCount = getPendingCount(queue.filter((i) => !i.rejected));
-  const isRaceLive = Boolean(checker?.start_time && !checker?.end_time);
-  const raceElapsed = checker?.start_time
-    ? elapsedSecondsBetween(
-        checker.start_time,
-        checker.end_time ? new Date(checker.end_time).getTime() : nowMs + clockOffsetMs
-      )
-    : null;
+  const rosterCount = Object.keys(rosterMap).length;
 
   return (
     <div className="min-h-screen bg-paper flex flex-col">
       <SiteHeader compact />
 
-      <main className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-3.5">
+      <main className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-3">
         {loading ? (
           <div className="bg-white border border-rule rounded-lg p-8 text-center text-sm text-muted">
             Loading...
@@ -342,82 +494,110 @@ export default function Checker() {
           </div>
         ) : (
           <>
-            {/* Checker info + calm sync pill (Amber for pending/offline, NOT red) */}
+            {/* Volunteer name + sync status + roster refresh */}
             <div className="flex items-center justify-between gap-2 bg-white border border-rule rounded-lg px-3.5 py-2.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="px-2 py-0.5 rounded text-white text-xs font-bold shrink-0"
-                  style={{ backgroundColor: brand.main_color_hex }}
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink truncate">{checker.name}</p>
+                <p className="text-[11px] text-muted tabular">
+                  {rosterCount} runners loaded
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={loadRoster}
+                  title="Refresh runner list"
+                  className="p-1.5 rounded-full border border-rule text-muted hover:text-ink transition"
                 >
-                  {checker.category.toUpperCase()}
-                </span>
-                <span className="text-sm font-medium text-ink truncate">
-                  {checker.name}
-                </span>
-              </div>
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshingRoster ? 'animate-spin' : ''}`} />
+                </button>
 
-              <button
-                type="button"
-                onClick={flushQueue}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shrink-0 transition ${
-                  pendingCount > 0 || !isOnline
-                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                    : 'bg-mint-wash text-forest border-forest/20'
-                }`}
-              >
-                {syncing ? (
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                ) : isOnline ? (
-                  <Wifi className="w-3 h-3" />
-                ) : (
-                  <WifiOff className="w-3 h-3" />
-                )}
-                {pendingCount > 0
-                  ? `Waiting (${pendingCount})`
-                  : isOnline
-                    ? 'Synced'
-                    : 'Offline'}
-              </button>
+                <button
+                  type="button"
+                  onClick={flushQueue}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shrink-0 transition ${
+                    pendingCount > 0 || !isOnline
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-mint-wash text-forest border-forest/20'
+                  }`}
+                >
+                  {syncing ? (
+                    <RefreshCw className="w-3 h-3 animate-spin" />
+                  ) : isOnline ? (
+                    <Wifi className="w-3 h-3" />
+                  ) : (
+                    <WifiOff className="w-3 h-3" />
+                  )}
+                  {pendingCount > 0
+                    ? `Waiting (${pendingCount})`
+                    : isOnline
+                      ? 'Synced'
+                      : 'Offline'}
+                </button>
+              </div>
             </div>
 
-            {/* Race Clock */}
-            <div className="bg-white border border-rule rounded-lg px-4 py-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm text-muted">
-                {isRaceLive && (
-                  <span className="w-2 h-2 rounded-full bg-signal animate-soft-pulse" />
-                )}
-                <span>{isRaceEnded ? 'Final time' : `${checker.category.toUpperCase()} clock`}</span>
-              </div>
-              <span
-                className={`font-mono tabular font-bold text-lg ${
-                  isRaceLive ? 'text-signal' : 'text-ink'
-                }`}
-              >
-                {raceElapsed !== null ? formatElapsedTime(raceElapsed, 'mm:ss_min') : 'Not started'}
-              </span>
-            </div>
+            {/* Both 3K & 6K clocks side by side */}
+            {raceList.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {raceList.map((race) => {
+                  const isEnded = Boolean(race.end_time);
+                  const isLive = Boolean(race.start_time && !race.end_time);
+                  const elapsed = race.start_time
+                    ? elapsedSecondsBetween(
+                        race.start_time,
+                        race.end_time ? new Date(race.end_time).getTime() : nowMs + clockOffsetMs
+                      )
+                    : null;
 
-            {/* Race Ended Notice */}
-            {isRaceEnded && (
+                  return (
+                    <div
+                      key={race.id}
+                      className="bg-white border border-rule rounded-lg px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                        {isLive && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-signal animate-soft-pulse" />
+                        )}
+                        {isEnded && <Lock className="w-3 h-3 text-muted" />}
+                        <span>{race.id.toUpperCase()}</span>
+                      </div>
+                      <span
+                        className={`font-mono tabular text-xs font-bold ${
+                          isLive ? 'text-signal' : 'text-muted'
+                        }`}
+                      >
+                        {elapsed !== null ? formatElapsedTime(elapsed, 'mm:ss') : '—'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* All races ended notice */}
+            {allRacesEnded && (
               <div className="rounded-lg border border-rule bg-white px-4 py-3 flex items-start gap-2.5 text-ink">
                 <Lock className="w-4 h-4 shrink-0 mt-0.5 text-muted" />
                 <div className="text-xs leading-relaxed">
-                  <p className="font-semibold">Race ended</p>
-                  <p className="text-muted mt-0.5">
-                    Closed {formatOfficialDate(checker.end_time)}. New entries are turned off.
-                  </p>
+                  <p className="font-semibold">Both races have ended</p>
+                  <p className="text-muted mt-0.5">Results are locked and new entries are disabled.</p>
                 </div>
               </div>
             )}
 
-            {/* Big Touch Keypad */}
+            {/* Big Touch Keypad with live validation */}
             <BigKeypad
               value={bib}
               onChange={setBib}
               onSubmit={handleLog}
               accentColor={brand.brand_color_hex}
               maxLength={6}
-              disabled={isRaceEnded}
+              disabled={allRacesEnded}
+              canSave={validation.canSave}
+              statusTone={validation.tone}
+              statusText={validation.text}
             />
 
             {/* Feedback */}
@@ -434,7 +614,7 @@ export default function Checker() {
                 <div className="min-w-0">
                   <p className="font-semibold font-mono tabular">
                     #{lastFeedback.bibNumber}{' '}
-                    {lastFeedback.elapsedSeconds !== null && (
+                    {lastFeedback.elapsedSeconds !== null && lastFeedback.elapsedSeconds !== undefined && (
                       <span className="font-normal">
                         · {formatElapsedTime(lastFeedback.elapsedSeconds, 'mm:ss_min')}
                       </span>
@@ -463,7 +643,7 @@ export default function Checker() {
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        `checker-backup-${checker.category}-${Date.now()}.json`,
+                        `checker-backup-${Date.now()}.json`,
                         JSON.stringify(queue, null, 2),
                         'application/json'
                       )
@@ -478,29 +658,31 @@ export default function Checker() {
               <div className="divide-y divide-rule max-h-56 overflow-y-auto">
                 {queue.length === 0 ? (
                   <p className="text-xs text-muted text-center py-6">
-                    Tap a bib number above to record the first finisher.
+                    Enter a valid bib number above and tap Save.
                   </p>
                 ) : (
                   queue.slice(0, 15).map((item) => (
                     <div
                       key={item.eventId}
-                      className="px-4 py-2.5 flex items-center justify-between text-xs"
+                      className="px-4 py-2.5 flex items-center justify-between text-xs gap-2"
                     >
-                      <div className="min-w-0">
-                        <span className="font-mono tabular font-semibold text-ink">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span className="font-mono tabular font-semibold text-ink shrink-0">
                           #{item.bibNumber}
                         </span>
-                        {item.runnerName && (
-                          <span className="ml-2 text-muted truncate">{item.runnerName}</span>
+                        {item.category && (
+                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-paper text-muted shrink-0">
+                            {item.category}
+                          </span>
                         )}
-                        {item.rejected && (
-                          <span className="ml-2 text-signal font-medium">Rejected</span>
+                        {item.runnerName && (
+                          <span className="text-muted truncate">{item.runnerName}</span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="font-mono tabular text-muted">
-                          {item.elapsedSeconds !== null
-                            ? formatElapsedTime(item.elapsedSeconds, 'mm:ss_min')
+                          {item.elapsedSeconds !== null && item.elapsedSeconds !== undefined
+                            ? formatElapsedTime(item.elapsedSeconds, 'mm:ss')
                             : '—'}
                         </span>
                         {item.rejected ? (
