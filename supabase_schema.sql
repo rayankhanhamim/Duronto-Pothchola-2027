@@ -137,6 +137,7 @@ on conflict (id) do nothing;
 create or replace function public.handle_updated_at()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 begin
   new.updated_at = now();
@@ -547,7 +548,15 @@ create policy "Public read site_settings" on public.site_settings
 create policy "Admin all site_settings" on public.site_settings
   for all to authenticated using (true) with check (true);
 
--- Grants for view & RPCs
+-- Grants for Data API tables, view & RPCs
+grant usage on schema public to anon, authenticated;
+
+grant select on table public.races, public.certificate_settings, public.site_settings to anon, authenticated;
+grant insert, update, delete on table public.races, public.certificate_settings, public.site_settings to authenticated;
+
+revoke all on table public.runners, public.checkers, public.finish_logs from anon;
+grant select, insert, update, delete on table public.runners, public.checkers, public.finish_logs to authenticated;
+
 grant select on public.public_results to anon, authenticated;
 grant execute on function public.get_server_time() to anon, authenticated;
 grant execute on function public.validate_checker(text) to anon, authenticated;
