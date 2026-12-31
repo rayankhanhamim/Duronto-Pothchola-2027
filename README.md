@@ -1,4 +1,4 @@
-# Marathon Timing, Live Leaderboard & E-Certificate System
+# Duronto Pothchola 2027 — Timing, Live Leaderboard & E-Certificate System
 
 A **100% free, real-time, Modern Minimalist** web app for running a **3 km & 6 km marathon** without RFID hardware.
 
@@ -177,7 +177,7 @@ Go to **`/admin`** and sign in with the email & password from Step 3.
 ### Branding & Theme (Hex Codes, Logo & Header)
 1. Click the **Branding** tab.
 2. Edit:
-   - **Main Header Text**: e.g., `City Charity Run 2026`
+   - **Main Header Text**: e.g., `Duronto Pothchola 2027`
    - **Logo**: upload a PNG, JPG, or SVG (square or transparent PNG works best)
    - **Main Color (Hex Code)**: e.g., `#111827` (must be a 6-digit hex code like `#RRGGBB`)
    - **Brand / Accent Color (Hex Code)**: e.g., `#2563EB`

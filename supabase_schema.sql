@@ -121,7 +121,7 @@ on conflict (id) do nothing;
 -- 1f. Site Branding & Theme Settings (single row id = 1)
 create table if not exists public.site_settings (
   id int primary key check (id = 1),
-  header_text text not null default 'City Marathon 2026',
+  header_text text not null default 'Duronto Pothchola 2027',
   logo_url text null,
   main_color_hex text not null default '#111827',
   brand_color_hex text not null default '#2563EB',

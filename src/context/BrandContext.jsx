@@ -3,7 +3,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { normalizeHex } from '../lib/timeUtils';
 
 const DEFAULT_BRAND = {
-  header_text: 'City Marathon 2026',
+  header_text: 'Duronto Pothchola 2027',
   logo_url: '',
   main_color_hex: '#111827',
   brand_color_hex: '#2563EB',

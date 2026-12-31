@@ -198,7 +198,7 @@ export default function Admin() {
     if (certRes.data) setCertSettings(certRes.data);
     if (siteRes.data) {
       setBrandForm({
-        header_text: siteRes.data.header_text || 'City Marathon 2026',
+        header_text: siteRes.data.header_text || 'Duronto Pothchola 2027',
         logo_url: siteRes.data.logo_url || '',
         main_color_hex: siteRes.data.main_color_hex || '#111827',
         brand_color_hex: siteRes.data.brand_color_hex || '#2563EB',
@@ -578,7 +578,7 @@ export default function Admin() {
     setSavingBrand(true);
     const { error } = await supabase.from('site_settings').upsert({
       id: 1,
-      header_text: brandForm.header_text.trim() || 'City Marathon 2026',
+      header_text: brandForm.header_text.trim() || 'Duronto Pothchola 2027',
       logo_url: brandForm.logo_url || null,
       main_color_hex: brandForm.main_color_hex.toUpperCase(),
       brand_color_hex: brandForm.brand_color_hex.toUpperCase(),
@@ -1550,7 +1550,7 @@ export default function Admin() {
                   onChange={(e) =>
                     setBrandForm((p) => ({ ...p, header_text: e.target.value }))
                   }
-                  placeholder="City Marathon 2026"
+                  placeholder="Duronto Pothchola 2027"
                   className="w-full rounded-xl border border-neutral-200 px-3.5 py-2.5 text-sm outline-none focus:border-neutral-900"
                 />
               </div>
@@ -1653,7 +1653,7 @@ export default function Admin() {
                       className="font-semibold text-sm truncate"
                       style={{ color: brandForm.main_color_hex }}
                     >
-                      {brandForm.header_text || 'City Marathon 2026'}
+                      {brandForm.header_text || 'Duronto Pothchola 2027'}
                     </span>
                   </div>
                   <span
@@ -1669,7 +1669,7 @@ export default function Admin() {
                     className="text-xl font-bold"
                     style={{ color: brandForm.main_color_hex }}
                   >
-                    {brandForm.header_text || 'City Marathon 2026'}
+                    {brandForm.header_text || 'Duronto Pothchola 2027'}
                   </h3>
                   <p className="text-xs text-neutral-500">
                     Sample Runner · Bib #1024 ·{' '}
