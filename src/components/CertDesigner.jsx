@@ -10,9 +10,9 @@ import {
 import { formatElapsedTime } from '../lib/timeUtils';
 
 const FIELD_META = [
-  { key: 'full_name', label: 'Runner Name', sample: 'Rahim Uddin' },
-  { key: 'bib_number', label: 'Bib Number', sample: '1024' },
-  { key: 'finish_time', label: 'Finish Time (min)', sample: null },
+  { key: 'full_name', label: 'Runner Name' },
+  { key: 'bib_number', label: 'BIB Number' },
+  { key: 'finish_time', label: 'Finish Time (min)' },
 ];
 
 export default function CertDesigner({ settings, onUploadBackground, onSave, brandColor }) {
@@ -26,7 +26,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [sampleName, setSampleName] = useState('Rahim Uddin');
   const [sampleBib, setSampleBib] = useState('1024');
-  const [sampleSeconds, setSampleSeconds] = useState(1455); // 24:15 min
+  const [sampleSeconds, setSampleSeconds] = useState(1455);
   const [statusMsg, setStatusMsg] = useState('');
 
   const stageRef = useRef(null);
@@ -112,7 +112,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
         allow_name_save: allowNameSave,
         fields_config: fields,
       });
-      setStatusMsg('Certificate layout saved successfully!');
+      setStatusMsg('Certificate layout saved successfully.');
     } catch (err) {
       setStatusMsg(`Save failed: ${err.message}`);
     } finally {
@@ -133,12 +133,12 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 rounded-2xl p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-sm font-medium cursor-pointer transition">
-            <Upload className="w-4 h-4" />
+    <div className="space-y-5">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-rule p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2 px-3.5 py-2 border border-rule bg-paper hover:bg-mint-wash text-xs font-semibold uppercase tracking-wider text-ink cursor-pointer transition">
+            <Upload className="w-3.5 h-3.5" />
             {uploading ? 'Uploading...' : backgroundUrl ? 'Replace Canva Image' : 'Upload Canva PNG/JPG'}
             <input
               type="file"
@@ -152,19 +152,19 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
           <button
             type="button"
             onClick={() => setShowPreviewModal(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-sm font-medium transition"
+            className="inline-flex items-center gap-2 px-3.5 py-2 border border-rule bg-white hover:bg-paper text-xs font-semibold uppercase tracking-wider text-ink transition"
           >
-            <Eye className="w-4 h-4" />
+            <Eye className="w-3.5 h-3.5" />
             High-Res Preview
           </button>
 
           <button
             type="button"
             onClick={() => setFields(mergeFieldsConfig(DEFAULT_FIELDS_CONFIG))}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono uppercase text-muted hover:text-ink hover:bg-paper transition"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset Positions
+            Reset
           </button>
         </div>
 
@@ -172,29 +172,29 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
           type="button"
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-semibold shadow-sm transition disabled:opacity-50"
-          style={{ backgroundColor: brandColor || '#2563EB' }}
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-white text-xs font-semibold uppercase tracking-wider transition disabled:opacity-50"
+          style={{ backgroundColor: brandColor || '#0E473A' }}
         >
-          <Save className="w-4 h-4" />
+          <Save className="w-3.5 h-3.5" />
           {saving ? 'Saving...' : 'Save Layout'}
         </button>
       </div>
 
       {statusMsg && (
-        <div className="px-4 py-2.5 rounded-xl bg-neutral-100 border border-neutral-200 text-sm text-neutral-700">
+        <div className="px-4 py-2.5 bg-mint-wash border border-forest/20 text-xs font-medium text-forest">
           {statusMsg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 border border-rule bg-white">
         {/* Interactive Drag-and-Drop Stage */}
-        <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-medium text-neutral-500 flex items-center gap-1.5">
+        <div className="lg:col-span-8 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r border-rule bg-paper">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-muted flex items-center gap-1.5">
               <Move className="w-3.5 h-3.5" />
-              Drag any label directly onto your Canva certificate design
+              Drag any label onto your Canva template
             </p>
-            <span className="text-[11px] font-mono text-neutral-400">
+            <span className="text-[11px] font-mono tabular text-muted">
               {selectedKey}: X {activeField.xPct}% · Y {activeField.yPct}%
             </span>
           </div>
@@ -204,7 +204,7 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="relative w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 select-none touch-none"
+            className="relative w-full overflow-hidden border border-rule bg-white select-none touch-none"
           >
             {backgroundUrl ? (
               <img
@@ -214,17 +214,16 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 draggable={false}
               />
             ) : (
-              <div className="w-full aspect-[1.414/1] flex flex-col items-center justify-center bg-white border-2 border-dashed border-neutral-200 text-center p-6">
-                <p className="text-sm font-medium text-neutral-600">
+              <div className="w-full aspect-[1.414/1] flex flex-col items-center justify-center bg-white border border-dashed border-rule text-center p-6">
+                <p className="text-sm font-medium text-ink">
                   No Canva background uploaded yet
                 </p>
-                <p className="text-xs text-neutral-400 mt-1">
+                <p className="text-xs text-muted mt-1">
                   Upload a blank PNG/JPG exported from Canva — or drag labels on this A4 placeholder first.
                 </p>
               </div>
             )}
 
-            {/* Draggable labels */}
             {FIELD_META.map(({ key }) => {
               const cfg = fields[key];
               const isSelected = key === selectedKey;
@@ -234,17 +233,16 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   : cfg.align === 'right'
                     ? '-100%'
                     : '-50%';
-              // Scale preview size smoothly relative to container
               const previewPx = Math.max(10, Math.round((cfg.fontSize / 1600) * 760));
 
               return (
                 <div
                   key={key}
                   onPointerDown={(e) => handlePointerDown(e, key)}
-                  className={`absolute cursor-move px-2 py-0.5 rounded whitespace-nowrap transition-shadow ${
+                  className={`absolute cursor-move px-2 py-0.5 whitespace-nowrap ${
                     isSelected
-                      ? 'ring-2 ring-blue-500 ring-offset-1 bg-white/30'
-                      : 'hover:ring-1 hover:ring-neutral-400'
+                      ? 'ring-2 ring-forest bg-mint/25'
+                      : 'hover:ring-1 hover:ring-muted'
                   }`}
                   style={{
                     left: `${cfg.xPct}%`,
@@ -265,22 +263,21 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
         </div>
 
         {/* Properties Sidebar */}
-        <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-5">
-          {/* Field Selector */}
+        <div className="lg:col-span-4 p-5 space-y-5 bg-white">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400 mb-2">
-              Select Field to Edit
+            <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-muted mb-2">
+              Select Field
             </p>
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="grid grid-cols-1 border-t border-l border-rule">
               {FIELD_META.map(({ key, label }) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setSelectedKey(key)}
-                  className={`text-left px-3 py-2 rounded-xl text-sm font-medium border transition ${
+                  className={`text-left px-3 py-2.5 text-xs font-semibold uppercase tracking-wider border-r border-b border-rule transition ${
                     selectedKey === key
-                      ? 'bg-neutral-900 text-white border-neutral-900'
-                      : 'bg-neutral-50 text-neutral-700 border-neutral-200 hover:bg-neutral-100'
+                      ? 'bg-forest text-white'
+                      : 'bg-paper text-ink hover:bg-mint-wash'
                   }`}
                 >
                   {label}
@@ -289,16 +286,15 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
             </div>
           </div>
 
-          {/* Active Field Controls */}
-          <div className="space-y-3 pt-3 border-t border-neutral-100">
+          <div className="space-y-3 pt-4 border-t border-rule">
             <div>
-              <label className="block text-xs font-medium text-neutral-600 mb-1">
+              <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
                 Font Family
               </label>
               <select
                 value={activeField.fontFamily}
                 onChange={(e) => updateField(selectedKey, { fontFamily: e.target.value })}
-                className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm bg-white"
+                className="w-full border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-forest"
               >
                 {FONT_OPTIONS.map((f) => (
                   <option key={f.value} value={f.value}>
@@ -310,8 +306,8 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">
-                  Font Size ({activeField.fontSize})
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
+                  Size ({activeField.fontSize})
                 </label>
                 <input
                   type="range"
@@ -321,18 +317,18 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   onChange={(e) =>
                     updateField(selectedKey, { fontSize: Number(e.target.value) })
                   }
-                  className="w-full mt-2"
+                  className="w-full mt-2 accent-forest"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
                   Weight
                 </label>
                 <select
                   value={activeField.fontWeight}
                   onChange={(e) => updateField(selectedKey, { fontWeight: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-200 px-2.5 py-2 text-sm bg-white"
+                  className="w-full border border-rule px-2.5 py-2 text-sm bg-white outline-none focus:border-forest"
                 >
                   <option value="500">Medium</option>
                   <option value="600">SemiBold</option>
@@ -350,13 +346,13 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
                   Alignment
                 </label>
                 <select
                   value={activeField.align}
                   onChange={(e) => updateField(selectedKey, { align: e.target.value })}
-                  className="w-full rounded-lg border border-neutral-200 px-2.5 py-2 text-sm bg-white"
+                  className="w-full border border-rule px-2.5 py-2 text-sm bg-white outline-none focus:border-forest"
                 >
                   <option value="left">Left</option>
                   <option value="center">Center</option>
@@ -365,22 +361,22 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">
-                  Prefix (optional)
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
+                  Prefix
                 </label>
                 <input
                   type="text"
                   value={activeField.prefix || ''}
                   onChange={(e) => updateField(selectedKey, { prefix: e.target.value })}
-                  placeholder="e.g. BIB #"
-                  className="w-full rounded-lg border border-neutral-200 px-2.5 py-2 text-sm"
+                  placeholder="BIB #"
+                  className="w-full border border-rule px-2.5 py-2 text-sm outline-none focus:border-forest"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
                   X Position (%)
                 </label>
                 <input
@@ -392,11 +388,11 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   onChange={(e) =>
                     updateField(selectedKey, { xPct: Number(e.target.value) })
                   }
-                  className="w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-sm font-mono"
+                  className="w-full border border-rule px-2.5 py-1.5 text-sm font-mono tabular outline-none focus:border-forest"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
                   Y Position (%)
                 </label>
                 <input
@@ -408,22 +404,21 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                   onChange={(e) =>
                     updateField(selectedKey, { yPct: Number(e.target.value) })
                   }
-                  className="w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-sm font-mono"
+                  className="w-full border border-rule px-2.5 py-1.5 text-sm font-mono tabular outline-none focus:border-forest"
                 />
               </div>
             </div>
           </div>
 
-          {/* Global Certificate Options */}
-          <div className="space-y-3 pt-3 border-t border-neutral-100">
+          <div className="space-y-3 pt-4 border-t border-rule">
             <div>
-              <label className="block text-xs font-medium text-neutral-600 mb-1">
-                Finish Time Format (Elapsed Minutes)
+              <label className="block text-[11px] font-mono uppercase tracking-wider text-muted mb-1">
+                Finish Time Format (Minutes)
               </label>
               <select
                 value={timeFormat}
                 onChange={(e) => setTimeFormat(e.target.value)}
-                className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm bg-white"
+                className="w-full border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-forest"
               >
                 <option value="mm:ss_min">24:15 min</option>
                 <option value="mm:ss">24:15</option>
@@ -436,11 +431,11 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 type="checkbox"
                 checked={allowNameSave}
                 onChange={(e) => setAllowNameSave(e.target.checked)}
-                className="mt-0.5 rounded border-neutral-300"
+                className="mt-0.5 accent-forest"
               />
-              <span className="text-xs text-neutral-600 leading-relaxed">
-                Allow runners to <strong>save</strong> name spelling edits to database
-                (when unchecked, edits only apply to their downloaded certificate).
+              <span className="text-xs text-muted leading-relaxed">
+                Allow runners to <strong className="text-ink">save</strong> name spelling edits to database
+                (when unchecked, edits apply only to their downloaded file).
               </span>
             </label>
           </div>
@@ -449,14 +444,16 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
 
       {/* High-Res Preview Modal */}
       {showPreviewModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-4xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-base">Exact Rendered Output Preview</h3>
+        <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-rule max-w-4xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-rule">
+              <h3 className="font-display font-bold text-base text-ink">
+                Exact Rendered Output Preview
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowPreviewModal(false)}
-                className="px-3 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-sm font-medium"
+                className="px-3 py-1.5 border border-rule bg-paper hover:bg-mint-wash text-xs font-mono uppercase"
               >
                 Close
               </button>
@@ -468,25 +465,25 @@ export default function CertDesigner({ settings, onUploadBackground, onSave, bra
                 value={sampleName}
                 onChange={(e) => setSampleName(e.target.value)}
                 placeholder="Sample Name"
-                className="rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+                className="border border-rule px-3 py-2 text-sm outline-none focus:border-forest"
               />
               <input
                 type="text"
                 value={sampleBib}
                 onChange={(e) => setSampleBib(e.target.value)}
-                placeholder="Sample Bib"
-                className="rounded-lg border border-neutral-200 px-3 py-2 text-sm font-mono"
+                placeholder="Sample BIB"
+                className="border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-forest"
               />
               <input
                 type="number"
                 value={sampleSeconds}
                 onChange={(e) => setSampleSeconds(e.target.value)}
                 placeholder="Elapsed Seconds"
-                className="rounded-lg border border-neutral-200 px-3 py-2 text-sm font-mono"
+                className="border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-forest"
               />
             </div>
 
-            <div className="border border-neutral-200 rounded-xl overflow-hidden bg-neutral-50">
+            <div className="border border-rule bg-paper">
               <canvas ref={previewCanvasRef} className="w-full h-auto block" />
             </div>
           </div>

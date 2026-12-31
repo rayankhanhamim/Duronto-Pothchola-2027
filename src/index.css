@@ -3,20 +3,83 @@
 @tailwind utilities;
 
 :root {
-  --color-main: #111827;
-  --color-brand: #2563EB;
+  --color-main: #0E473A;
+  --color-brand: #0E473A;
+  --color-mint: #D6FFE1;
+  --color-mint-wash: #EEF8F1;
+  --color-signal: #D93829;
+  --color-ink: #14221E;
+  --color-muted: #5A6B65;
+  --color-paper: #F7F9F8;
+  --color-rule: #E2E8E5;
 }
 
 @layer base {
-  html, body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #FAFAFA;
-    color: #111827;
+  html,
+  body {
+    font-family: 'IBM Plex Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    background-color: #FFFFFF;
+    color: var(--color-ink);
   }
 
-  button, input, select, textarea {
+  h1, h2, h3, .font-display {
+    font-family: 'Bricolage Grotesque', 'Hind Siliguri', system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
     font-family: inherit;
   }
+}
+
+/* Subtle boxy architectural race-program grid across the canvas */
+.program-grid-bg {
+  background-color: #FFFFFF;
+  position: relative;
+}
+
+.program-grid-bg::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, rgba(14, 71, 58, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 71, 58, 0.055) 1px, transparent 1px);
+  background-size: 80px 80px;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.25) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.25) 100%);
+}
+
+.program-content {
+  position: relative;
+  z-index: 1;
+}
+
+/* 1–2px hairline multi-color divider echoing the race poster's accent stripes */
+.poster-stripe {
+  height: 2px;
+  width: 100%;
+  background: linear-gradient(
+    to right,
+    #0E473A 0%,
+    #0E473A 44%,
+    #D6FFE1 44%,
+    #D6FFE1 58%,
+    #D93829 58%,
+    #D93829 76%,
+    #14221E 76%,
+    #14221E 100%
+  );
+}
+
+/* Tabular numerals for crisp alignment on BIBs, finish times, and pace */
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Minimalist crisp scrollbars */
@@ -28,17 +91,16 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #D4D4D8;
-  border-radius: 9999px;
+  background: #C9D3CE;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #A1A1AA;
+  background: #8FA099;
 }
 
-/* Subtle live pulse */
+/* Subtle live dot pulse (strictly for active/live state) */
 @keyframes soft-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: 0.35; }
 }
 .animate-soft-pulse {
   animation: soft-pulse 1.8s ease-in-out infinite;

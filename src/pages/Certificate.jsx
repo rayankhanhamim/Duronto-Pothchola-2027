@@ -59,7 +59,7 @@ export default function Certificate() {
     const cleanLast4 = last4.replace(/\D/g, '');
 
     if (!cleanBib) {
-      setError('Please enter your Bib Number.');
+      setError('Please enter your BIB number.');
       return;
     }
     if (cleanLast4.length !== 4) {
@@ -85,7 +85,7 @@ export default function Certificate() {
 
     if (!data?.found) {
       setError(
-        'No runner matched that Bib Number and last 4 WhatsApp digits. Please double-check and try again.'
+        'No runner matched that BIB number and last 4 WhatsApp digits. Please double-check and try again.'
       );
       return;
     }
@@ -118,9 +118,9 @@ export default function Certificate() {
     });
     setSavingName(false);
     if (rpcError || !data?.ok) {
-      setSaveMsg('Could not save name to database, but your download will still use your edit.');
+      setSaveMsg('Could not save name to database, but your download still uses your edit.');
     } else {
-      setSaveMsg('Name spelling updated!');
+      setSaveMsg('Name spelling updated.');
     }
   };
 
@@ -137,202 +137,220 @@ export default function Certificate() {
   const timeFormat = certSettings?.time_format || 'mm:ss_min';
 
   return (
-    <div className="min-h-screen bg-neutral-50 flex flex-col">
-      <SiteHeader />
+    <div className="min-h-screen program-grid-bg flex flex-col">
+      <div className="program-content flex flex-col min-h-screen">
+        <SiteHeader />
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-10">
-        {!result ? (
-          <div className="max-w-md mx-auto">
-            <div className="text-center mb-8">
-              <div
-                className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center text-white mb-4 shadow-sm"
-                style={{ backgroundColor: brand.brand_color_hex }}
-              >
-                <Award className="w-6 h-6" />
-              </div>
-              <h1
-                className="text-2xl font-bold tracking-tight"
-                style={{ color: brand.main_color_hex }}
-              >
-                Download Your E-Certificate
-              </h1>
-              <p className="text-sm text-neutral-500 mt-1.5">
-                Enter your Bib Number and the last 4 digits of your registered WhatsApp number.
-              </p>
-            </div>
-
-            <form
-              onSubmit={handleVerify}
-              className="bg-white rounded-2xl border border-neutral-200 p-6 space-y-4 shadow-sm"
-            >
-              <div>
-                <label className="block text-xs font-semibold text-neutral-600 mb-1.5">
-                  Bib Number (3, 4, or 5 digits)
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={bib}
-                  onChange={(e) => setBib(e.target.value)}
-                  placeholder="e.g., 1024"
-                  className="w-full rounded-xl border border-neutral-200 px-4 py-3 text-base font-mono tracking-wider outline-none focus:border-neutral-900 transition"
-                />
+        <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-14">
+          {!result ? (
+            <div className="max-w-lg mx-auto border border-rule bg-white">
+              <div className="border-b border-rule px-6 py-3 bg-paper flex items-center justify-between">
+                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                  Finisher Credential Desk
+                </span>
+                <span className="font-bangla text-xs text-forest">ই-সার্টিফিকেট</span>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-neutral-600 mb-1.5">
-                  Last 4 Digits of WhatsApp Number
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={last4}
-                  onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="e.g., 4821"
-                  className="w-full rounded-xl border border-neutral-200 px-4 py-3 text-base font-mono tracking-[0.25em] outline-none focus:border-neutral-900 transition"
-                />
-              </div>
-
-              {error && (
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700 leading-relaxed">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={checking}
-                className="w-full py-3 rounded-xl text-white font-semibold text-sm shadow-sm transition hover:opacity-95 disabled:opacity-50"
-                style={{ backgroundColor: brand.brand_color_hex }}
-              >
-                {checking ? 'Verifying...' : 'Get My Certificate'}
-              </button>
-
-              <p className="text-[11px] text-center text-neutral-400 pt-1">
-                Private verification ensures nobody else can download your certificate.
-              </p>
-            </form>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <button
-              type="button"
-              onClick={() => {
-                setResult(null);
-                setSaveMsg('');
-              }}
-              className="inline-flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-900 transition"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to verification
-            </button>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Live Certificate Preview */}
-              <div className="lg:col-span-2 bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-                <div className="rounded-xl overflow-hidden border border-neutral-100 bg-neutral-50">
-                  <canvas ref={canvasRef} className="w-full h-auto block" />
-                </div>
-              </div>
-
-              {/* Edit Name & Download Panel */}
-              <div className="bg-white border border-neutral-200 rounded-2xl p-5 space-y-5 h-fit shadow-sm">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 mb-1">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Verified Finisher · {String(result.category).toUpperCase()}
+              <div className="p-6 sm:p-8 space-y-6">
+                <div className="space-y-1.5">
+                  <div
+                    className="w-10 h-10 border border-rule bg-mint-wash flex items-center justify-center text-forest mb-4"
+                    style={
+                      brand.main_color_hex !== '#0E473A'
+                        ? { color: brand.main_color_hex }
+                        : undefined
+                    }
+                  >
+                    <Award className="w-5 h-5" />
                   </div>
-                  <h2 className="text-lg font-bold text-neutral-900">
-                    Your Certificate is Ready
-                  </h2>
+                  <h1
+                    className="font-display text-2xl sm:text-3xl font-bold tracking-tight"
+                    style={{ color: brand.main_color_hex }}
+                  >
+                    Claim Your E-Certificate
+                  </h1>
+                  <p className="text-sm text-muted leading-relaxed">
+                    Enter your BIB number and the last 4 digits of your registered WhatsApp number.
+                  </p>
                 </div>
 
-                {/* Editable Name ONLY */}
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-600 mb-1.5">
-                    Full Name (you may fix spelling)
-                  </label>
-                  <input
-                    type="text"
-                    value={editableName}
-                    onChange={(e) => setEditableName(e.target.value)}
-                    className="w-full rounded-xl border border-neutral-200 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-neutral-900 transition"
-                  />
-                  {certSettings?.allow_name_save && (
-                    <button
-                      type="button"
-                      onClick={handleSaveName}
-                      disabled={savingName}
-                      className="mt-2 text-xs font-medium underline underline-offset-2 text-neutral-600 hover:text-neutral-900"
-                    >
-                      {savingName ? 'Saving...' : 'Save corrected spelling to list'}
-                    </button>
+                <form onSubmit={handleVerify} className="space-y-4">
+                  <div>
+                    <label className="block text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-muted mb-1.5">
+                      BIB Number (3, 4, or 5 digits)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={bib}
+                      onChange={(e) => setBib(e.target.value)}
+                      placeholder="1024"
+                      className="w-full border border-rule px-4 py-3 text-base font-mono tabular tracking-wider text-ink outline-none focus:border-forest transition bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-muted mb-1.5">
+                      Last 4 Digits of WhatsApp
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={last4}
+                      onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="4821"
+                      className="w-full border border-rule px-4 py-3 text-base font-mono tabular tracking-[0.25em] text-ink outline-none focus:border-forest transition bg-white"
+                    />
+                  </div>
+
+                  {error && (
+                    <div className="border border-signal/40 bg-red-50/40 px-3.5 py-2.5 text-xs text-signal leading-relaxed">
+                      {error}
+                    </div>
                   )}
-                  {saveMsg && <p className="text-[11px] text-emerald-600 mt-1">{saveMsg}</p>}
-                </div>
 
-                {/* Locked Fields */}
-                <div className="space-y-2.5 pt-3 border-t border-neutral-100">
-                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200">
-                    <div>
-                      <p className="text-[11px] text-neutral-500">Bib Number</p>
-                      <p className="font-mono font-semibold text-sm text-neutral-900">
-                        #{result.bib_number}
-                      </p>
-                    </div>
-                    <Lock className="w-4 h-4 text-neutral-400" />
-                  </div>
-
-                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200">
-                    <div>
-                      <p className="text-[11px] text-neutral-500">Finish Time</p>
-                      <p
-                        className="font-mono font-bold text-sm"
-                        style={{ color: brand.brand_color_hex }}
-                      >
-                        {formatElapsedTime(result.elapsed_seconds, timeFormat)}
-                      </p>
-                    </div>
-                    <Lock className="w-4 h-4 text-neutral-400" />
-                  </div>
-
-                  <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-neutral-50 border border-neutral-200/70">
-                    <div>
-                      <p className="text-[11px] text-neutral-500">Average Pace</p>
-                      <p className="font-mono font-medium text-xs text-neutral-700">
-                        {formatPace(result.pace_sec_per_km)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Download Buttons */}
-                <div className="space-y-2.5 pt-2">
                   <button
-                    type="button"
-                    onClick={handleDownloadPng}
-                    className="w-full py-3 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition hover:opacity-95"
+                    type="submit"
+                    disabled={checking}
+                    className="w-full py-3.5 text-white font-semibold text-xs uppercase tracking-[0.14em] transition hover:opacity-95 disabled:opacity-50"
                     style={{ backgroundColor: brand.brand_color_hex }}
                   >
-                    <Download className="w-4 h-4" />
-                    Download PNG (High-Res)
+                    {checking ? 'Verifying...' : 'Verify & Open Certificate'}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleDownloadPdf}
-                    className="w-full py-2.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-800 text-sm font-medium flex items-center justify-center gap-2 transition"
-                  >
-                    <FileText className="w-4 h-4" />
-                    Download PDF (Print)
-                  </button>
+                  <p className="text-[11px] text-muted pt-1 border-t border-rule/70">
+                    Private verification ensures only the registered runner can access their certificate.
+                  </p>
+                </form>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setResult(null);
+                  setSaveMsg('');
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-muted hover:text-ink transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to verification
+              </button>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 border border-rule bg-white">
+                {/* Live Certificate Canvas Preview */}
+                <div className="lg:col-span-8 p-4 sm:p-6 bg-paper border-b lg:border-b-0 lg:border-r border-rule flex items-center">
+                  <div className="w-full border border-rule bg-white overflow-hidden">
+                    <canvas ref={canvasRef} className="w-full h-auto block" />
+                  </div>
+                </div>
+
+                {/* Edit Name & Download Sidebar */}
+                <div className="lg:col-span-4 p-5 sm:p-6 space-y-5 bg-white">
+                  <div className="pb-4 border-b border-rule">
+                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-mint-wash border border-forest/20 text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-forest mb-2">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Verified · {String(result.category).toUpperCase()}
+                    </div>
+                    <h2 className="font-display text-xl font-bold text-ink">
+                      Certificate Ready
+                    </h2>
+                  </div>
+
+                  {/* Editable Name ONLY */}
+                  <div>
+                    <label className="block text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-muted mb-1.5">
+                      Full Name (Editable Spelling)
+                    </label>
+                    <input
+                      type="text"
+                      value={editableName}
+                      onChange={(e) => setEditableName(e.target.value)}
+                      className="w-full border border-rule px-3.5 py-2.5 text-sm font-medium text-ink outline-none focus:border-forest transition"
+                    />
+                    {certSettings?.allow_name_save && (
+                      <button
+                        type="button"
+                        onClick={handleSaveName}
+                        disabled={savingName}
+                        className="mt-2 text-xs font-medium underline underline-offset-2 text-forest hover:opacity-80"
+                      >
+                        {savingName ? 'Saving...' : 'Save corrected spelling to list'}
+                      </button>
+                    )}
+                    {saveMsg && <p className="text-[11px] text-forest mt-1">{saveMsg}</p>}
+                  </div>
+
+                  {/* Locked Official Fields */}
+                  <div className="border-t border-l border-rule">
+                    <div className="flex items-center justify-between px-3.5 py-2.5 bg-paper border-r border-b border-rule">
+                      <div>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-muted">
+                          BIB Number
+                        </p>
+                        <p className="font-mono tabular font-semibold text-sm text-ink">
+                          #{result.bib_number}
+                        </p>
+                      </div>
+                      <Lock className="w-3.5 h-3.5 text-muted" />
+                    </div>
+
+                    <div className="flex items-center justify-between px-3.5 py-2.5 bg-mint-wash/60 border-r border-b border-rule">
+                      <div>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-muted">
+                          Official Finish Time
+                        </p>
+                        <p
+                          className="font-mono tabular font-bold text-sm"
+                          style={{ color: brand.brand_color_hex }}
+                        >
+                          {formatElapsedTime(result.elapsed_seconds, timeFormat)}
+                        </p>
+                      </div>
+                      <Lock className="w-3.5 h-3.5 text-muted" />
+                    </div>
+
+                    <div className="flex items-center justify-between px-3.5 py-2.5 bg-white border-r border-b border-rule">
+                      <div>
+                        <p className="text-[10px] font-mono uppercase tracking-wider text-muted">
+                          Average Pace
+                        </p>
+                        <p className="font-mono tabular font-medium text-xs text-muted">
+                          {formatPace(result.pace_sec_per_km)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Download Buttons */}
+                  <div className="space-y-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadPng}
+                      className="w-full py-3 text-white text-xs font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-2 transition hover:opacity-95"
+                      style={{ backgroundColor: brand.brand_color_hex }}
+                    >
+                      <Download className="w-4 h-4" />
+                      Download PNG (High-Res)
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadPdf}
+                      className="w-full py-2.5 border border-rule bg-white hover:bg-paper text-ink text-xs font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-2 transition"
+                    >
+                      <FileText className="w-4 h-4" />
+                      Download PDF (Print)
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

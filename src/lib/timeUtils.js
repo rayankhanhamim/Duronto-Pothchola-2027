@@ -83,7 +83,21 @@ export function formatAdminClock(isoString) {
   });
 }
 
-export function normalizeHex(value, fallback = '#111827') {
+export function formatOfficialDate(isoString) {
+  if (!isoString) return '—';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export function normalizeHex(value, fallback = '#0E473A') {
   const cleaned = String(value || '').trim();
   if (/^#[0-9A-Fa-f]{6}$/.test(cleaned)) {
     return cleaned.toUpperCase();

@@ -5,8 +5,8 @@ import { normalizeHex } from '../lib/timeUtils';
 const DEFAULT_BRAND = {
   header_text: 'Duronto Pothchola 2027',
   logo_url: '',
-  main_color_hex: '#111827',
-  brand_color_hex: '#2563EB',
+  main_color_hex: '#0E473A',
+  brand_color_hex: '#0E473A',
 };
 
 const BrandContext = createContext({

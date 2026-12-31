@@ -15,12 +15,13 @@ create extension if not exists "pgcrypto";
 -- 1. TABLES
 -- -----------------------------------------------------------------------------
 
--- 1a. Race categories (3K and 6K with independent editable start times)
+-- 1a. Race categories (3K and 6K with independent editable start & end times)
 create table if not exists public.races (
   id text primary key check (id in ('3k', '6k')),
   name text not null,
   distance_km numeric not null check (distance_km > 0),
   start_time timestamptz null,
+  end_time timestamptz null,
   updated_at timestamptz not null default now()
 );
 
@@ -123,8 +124,8 @@ create table if not exists public.site_settings (
   id int primary key check (id = 1),
   header_text text not null default 'Duronto Pothchola 2027',
   logo_url text null,
-  main_color_hex text not null default '#111827',
-  brand_color_hex text not null default '#2563EB',
+  main_color_hex text not null default '#0E473A',
+  brand_color_hex text not null default '#0E473A',
   updated_at timestamptz not null default now()
 );
 
@@ -277,12 +278,15 @@ begin
     'race_name', v_race.name,
     'distance_km', v_race.distance_km,
     'start_time', v_race.start_time,
+    'end_time', v_race.end_time,
     'server_time', now()
   );
 end;
 $$;
 
 -- 4c. Log a finish from a volunteer phone (NO duplicate bib blocking)
+-- Rejects new taps recorded AFTER race.end_time so official ended results stay frozen,
+-- while still accepting offline taps captured BEFORE end_time.
 create or replace function public.log_finish(
   p_token text,
   p_bib text,
@@ -300,6 +304,7 @@ declare
   v_runner public.runners%rowtype;
   v_log public.finish_logs%rowtype;
   v_clean_bib text;
+  v_tap_ts timestamptz;
   v_elapsed numeric;
 begin
   v_clean_bib := trim(coalesce(p_bib, ''));
@@ -317,10 +322,19 @@ begin
   end if;
 
   select * into v_race from public.races where id = v_checker.category;
+  v_tap_ts := coalesce(p_timestamp, now());
 
   -- Idempotent insert ONLY on client_event_id (for safe offline retry)
   if p_event_id is not null and trim(p_event_id) <> '' then
     select * into v_log from public.finish_logs where client_event_id = trim(p_event_id) limit 1;
+  end if;
+
+  if v_log.id is null and v_race.end_time is not null and v_tap_ts > v_race.end_time then
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'race_ended',
+      'end_time', v_race.end_time
+    );
   end if;
 
   if v_log.id is null then
@@ -330,7 +344,7 @@ begin
       v_checker.category,
       v_checker.id,
       nullif(trim(coalesce(p_event_id, '')), ''),
-      coalesce(p_timestamp, now())
+      v_tap_ts
     )
     returning * into v_log;
   end if;
