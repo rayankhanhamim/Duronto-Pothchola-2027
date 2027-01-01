@@ -152,3 +152,86 @@ export function generateEventId() {
   }
   return `evt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+/**
+ * Generates a random 6-digit numeric string (100000–999999),
+ * avoiding any codes already present in existingSet.
+ */
+export function generateSixDigitCode(existingSet = new Set()) {
+  for (let i = 0; i < 50; i += 1) {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    const code = String(100000 + (arr[0] % 900000));
+    if (!existingSet.has(code)) {
+      return code;
+    }
+  }
+  return String(100000 + (Date.now() % 900000));
+}
+
+/**
+ * Normalizes a WhatsApp number for https://wa.me/<digits> links.
+ * Automatically prefixes Bangladesh country code (88) for local 11-digit 01XXXXXXXXX numbers.
+ */
+export function normalizeWhatsappForWaMe(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('01') && digits.length === 11) {
+    return `88${digits}`;
+  }
+  return digits;
+}
+
+export const MESSAGE_PLACEHOLDERS = [
+  { token: '[NAME]', desc: 'Runner full name' },
+  { token: '[BIB NUMBER]', desc: 'Bib number' },
+  { token: '[UNIC CODE]', desc: '6-digit unique code' },
+  { token: '[CATEGORY]', desc: '3K or 6K' },
+  { token: '[FINISH TIME]', desc: 'Finish time (min)' },
+  { token: '[CERTIFICATE LINK]', desc: 'Certificate portal URL' },
+  { token: '[RESULTS LINK]', desc: 'Results page URL' },
+  { token: '[EVENT]', desc: 'Event name' },
+  { token: '[WHATSAPP]', desc: 'Runner WhatsApp number' },
+];
+
+/**
+ * Replaces template placeholders with runner-specific values.
+ * Supports both [UNIC CODE] and [UNIQUE CODE] spellings.
+ */
+export function fillMessageTemplate(template, vars = {}) {
+  const map = {
+    'NAME': vars.name ?? '',
+    'FULL NAME': vars.name ?? '',
+    'BIB NUMBER': vars.bib ?? '',
+    'BIB': vars.bib ?? '',
+    'UNIC CODE': vars.code ?? '',
+    'UNIQUE CODE': vars.code ?? '',
+    'CODE': vars.code ?? '',
+    'CATEGORY': vars.category ?? '',
+    'FINISH TIME': vars.finishTime ?? '—',
+    'CERTIFICATE LINK': vars.certLink ?? '',
+    'RESULTS LINK': vars.resultsLink ?? '',
+    'EVENT': vars.eventName ?? '',
+    'WHATSAPP': vars.whatsapp ?? '',
+  };
+
+  return String(template || '').replace(/\[([^\]]+)\]/g, (match, key) => {
+    const normalized = String(key).trim().toUpperCase();
+    return Object.prototype.hasOwnProperty.call(map, normalized) ? map[normalized] : match;
+  });
+}
+
+export function formatCountdown(targetIso, nowMs) {
+  if (!targetIso) return '';
+  const diffMs = new Date(targetIso).getTime() - nowMs;
+  if (Number.isNaN(diffMs)) return '';
+  if (diffMs <= 0) return 'Due now';
+  const totalSec = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (days > 0) return `${days}d ${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+  return `${mins}m ${secs}s`;
+}

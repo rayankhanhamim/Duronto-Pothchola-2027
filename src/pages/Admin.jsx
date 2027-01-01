@@ -14,12 +14,14 @@ import {
   Edit3,
   X,
   RotateCcw,
+  RefreshCw,
   Lock,
   Unlock,
 } from 'lucide-react';
 import SiteHeader from '../components/SiteHeader';
 import HexColorInput from '../components/HexColorInput';
 import CertDesigner from '../components/CertDesigner';
+import MessagesTab from '../components/MessagesTab';
 import { useBrand } from '../context/BrandContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
@@ -31,6 +33,7 @@ import {
   toDateTimeLocalInput,
   fromDateTimeLocalInput,
   generateToken,
+  generateSixDigitCode,
   csvEscape,
   downloadTextFile,
   isValidHex,
@@ -39,6 +42,7 @@ import {
 const TABS = [
   { id: 'timers', label: 'Timers' },
   { id: 'runners', label: 'Runners' },
+  { id: 'messages', label: 'Messages' },
   { id: 'checkers', label: 'Checkers' },
   { id: 'logs', label: 'Finish logs' },
   { id: 'certificate', label: 'Certificate' },
@@ -91,6 +95,7 @@ export default function Admin() {
   const [checkers, setCheckers] = useState([]);
   const [logs, setLogs] = useState([]);
   const [certSettings, setCertSettings] = useState(null);
+  const [messageSettings, setMessageSettings] = useState({ template_text: '', scheduled_at: null });
   const [toast, setToast] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
 
@@ -168,13 +173,14 @@ export default function Admin() {
 
   const loadAll = useCallback(async () => {
     if (!supabase || !session) return;
-    const [racesRes, runnersRes, checkersRes, logsRes, certRes, siteRes] = await Promise.all([
+    const [racesRes, runnersRes, checkersRes, logsRes, certRes, siteRes, msgRes] = await Promise.all([
       supabase.from('races').select('*').order('id'),
       supabase.from('runners').select('*').order('bib_number'),
       supabase.from('checkers').select('*').order('created_at', { ascending: false }),
       supabase.from('finish_logs').select('*').order('finish_timestamp', { ascending: false }),
       supabase.from('certificate_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+      supabase.from('message_settings').select('*').eq('id', 1).maybeSingle(),
     ]);
 
     if (racesRes.data) {
@@ -189,6 +195,12 @@ export default function Admin() {
     if (checkersRes.data) setCheckers(checkersRes.data);
     if (logsRes.data) setLogs(logsRes.data);
     if (certRes.data) setCertSettings(certRes.data);
+    if (!msgRes.error && msgRes.data) {
+      setMessageSettings({
+        template_text: msgRes.data.template_text || '',
+        scheduled_at: msgRes.data.scheduled_at || null,
+      });
+    }
     if (siteRes.data) {
       setBrandForm({
         header_text: siteRes.data.header_text || 'Duronto Pothchola 2027',
@@ -337,16 +349,33 @@ export default function Admin() {
       return showToast(`No valid rows found for ${category.toUpperCase()}.`);
     }
 
+    // Preserve existing unique codes on upsert; generate unique 6-digit codes for new runners
+    const existingCodes = new Set(runners.map((r) => r.cert_code).filter(Boolean));
+    const enriched = rows.map((row) => {
+      const existing = runnerByBib[row.bib_number];
+      if (existing?.cert_code) {
+        return { ...row, cert_code: existing.cert_code };
+      }
+      const nextCode = generateSixDigitCode(existingCodes);
+      existingCodes.add(nextCode);
+      return { ...row, cert_code: nextCode };
+    });
+
     setImportingCat(category);
     const { error } = await supabase
       .from('runners')
-      .upsert(rows, { onConflict: 'bib_number' });
+      .upsert(enriched, { onConflict: 'bib_number' });
     setImportingCat('');
 
-    if (error) return showToast(`Import failed: ${error.message}`);
+    if (error) {
+      if (/cert_code|msg_status/.test(error.message || '')) {
+        return showToast('Run the unique code SQL snippet in Supabase SQL Editor first.');
+      }
+      return showToast(`Import failed: ${error.message}`);
+    }
     if (category === '3k') setBulk3k('');
     else setBulk6k('');
-    showToast(`Imported ${rows.length} runners to ${category.toUpperCase()}.`);
+    showToast(`Imported ${enriched.length} runners to ${category.toUpperCase()}.`);
     loadAll();
   };
 
@@ -380,42 +409,137 @@ export default function Admin() {
       return showToast('Fill in bib number, full name, and WhatsApp number.');
     }
 
+    const existingCodes = new Set(runners.map((r) => r.cert_code).filter(Boolean));
+    const existingRunner = runnerByBib[bib];
+    const certCode = existingRunner?.cert_code || generateSixDigitCode(existingCodes);
+
     const { error } = await supabase.from('runners').upsert(
       {
         bib_number: bib,
         full_name: name,
         category: singleRunner.category,
         whatsapp_number: wa,
+        cert_code: certCode,
       },
       { onConflict: 'bib_number' }
     );
 
-    if (error) return showToast(`Save failed: ${error.message}`);
+    if (error) {
+      if (/cert_code|msg_status/.test(error.message || '')) {
+        return showToast('Run the unique code SQL snippet in Supabase SQL Editor first.');
+      }
+      return showToast(`Save failed: ${error.message}`);
+    }
     setSingleRunner({
       bib_number: '',
       full_name: '',
       category: singleRunner.category,
       whatsapp_number: '',
     });
-    showToast(`Saved #${bib} (${name}).`);
+    showToast(`Saved #${bib} (${name}) · code ${certCode}.`);
     loadAll();
   };
 
   const handleSaveRunnerEdit = async () => {
     if (!editingRunner) return;
+    const payload = {
+      bib_number: editingRunner.bib_number.trim(),
+      full_name: editingRunner.full_name.trim(),
+      category: editingRunner.category,
+      whatsapp_number: editingRunner.whatsapp_number.trim(),
+    };
+    if (editingRunner.cert_code && editingRunner.cert_code.trim()) {
+      payload.cert_code = editingRunner.cert_code.replace(/\D/g, '').slice(0, 6);
+    }
+    if (editingRunner.msg_status) {
+      payload.msg_status = editingRunner.msg_status;
+      payload.msg_sent_at =
+        editingRunner.msg_status === 'sent'
+          ? editingRunner.msg_sent_at || new Date().toISOString()
+          : null;
+    }
     const { error } = await supabase
       .from('runners')
-      .update({
-        bib_number: editingRunner.bib_number.trim(),
-        full_name: editingRunner.full_name.trim(),
-        category: editingRunner.category,
-        whatsapp_number: editingRunner.whatsapp_number.trim(),
-      })
+      .update(payload)
       .eq('id', editingRunner.id);
     if (error) return showToast(`Update failed: ${error.message}`);
     setEditingRunner(null);
     showToast('Runner updated.');
     loadAll();
+  };
+
+  const handleRegenerateCode = async (runner) => {
+    const existingCodes = new Set(runners.map((r) => r.cert_code).filter(Boolean));
+    const newCode = generateSixDigitCode(existingCodes);
+    const { error } = await supabase
+      .from('runners')
+      .update({ cert_code: newCode })
+      .eq('id', runner.id);
+    if (error) return showToast(`Could not update code: ${error.message}`);
+    showToast(`New code for #${runner.bib_number}: ${newCode}`);
+    loadAll();
+  };
+
+  const handleUpdateRunnerMsgStatus = async (runnerId, status) => {
+    const patch = {
+      msg_status: status,
+      msg_sent_at: status === 'sent' ? new Date().toISOString() : null,
+    };
+    const { error } = await supabase
+      .from('runners')
+      .update(patch)
+      .eq('id', runnerId);
+    if (error) {
+      if (/msg_status/.test(error.message || '')) {
+        return showToast('Run the unique code SQL snippet in Supabase SQL Editor first.');
+      }
+      return showToast(`Status update failed: ${error.message}`);
+    }
+    setRunners((prev) =>
+      prev.map((r) => (r.id === runnerId ? { ...r, ...patch } : r))
+    );
+  };
+
+  const handleBulkResetMsgStatus = async () => {
+    if (
+      !window.confirm(
+        'Reset ALL runners message status back to "Not sent"? (Your unique 6-digit codes stay the same.)'
+      )
+    ) {
+      return;
+    }
+    const { error } = await supabase
+      .from('runners')
+      .update({ msg_status: 'not_sent', msg_sent_at: null })
+      .not('id', 'is', null);
+    if (error) return showToast(`Reset failed: ${error.message}`);
+    showToast('All message statuses reset to Not sent.');
+    loadAll();
+  };
+
+  const handleSaveMessageSettings = async (payload) => {
+    const { error } = await supabase
+      .from('message_settings')
+      .upsert({ id: 1, ...payload });
+    if (error) {
+      if (/message_settings/.test(error.message || '')) {
+        showToast('Run the message_settings SQL snippet in Supabase SQL Editor first.');
+        return;
+      }
+      showToast(`Save failed: ${error.message}`);
+      return;
+    }
+    setMessageSettings(payload);
+    showToast('Message template & schedule saved.');
+  };
+
+  const handleCopyText = async (text, msg = 'Copied.') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(msg);
+    } catch {
+      showToast('Could not copy automatically.');
+    }
   };
 
   const handleDeleteRunner = async (runner) => {
@@ -445,10 +569,12 @@ export default function Admin() {
       'Elapsed Seconds',
       'Avg Pace',
       'WhatsApp Number',
+      'Unique Code',
+      'Message Status',
     ].join(',');
 
     const body = (resultsData || []).map((r) => {
-      const wa = runnerByBib[r.bib_number]?.whatsapp_number || '';
+      const rn = runnerByBib[r.bib_number];
       return [
         csvEscape(r.category.toUpperCase()),
         csvEscape(r.rank ?? ''),
@@ -457,7 +583,9 @@ export default function Admin() {
         csvEscape(formatElapsedTime(r.elapsed_seconds, format)),
         csvEscape(r.elapsed_seconds !== null ? Math.round(Number(r.elapsed_seconds)) : ''),
         csvEscape(formatPace(r.pace_sec_per_km)),
-        csvEscape(wa),
+        csvEscape(rn?.whatsapp_number || ''),
+        csvEscape(rn?.cert_code || ''),
+        csvEscape(rn?.msg_status || 'not_sent'),
       ].join(',');
     });
 
@@ -1217,50 +1345,99 @@ export default function Admin() {
                       <th className="py-3 px-4">Bib</th>
                       <th className="py-3 px-4">Name</th>
                       <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Unique code</th>
                       <th className="py-3 px-4">WhatsApp</th>
+                      <th className="py-3 px-4">Message</th>
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-rule">
                     {filteredRunners.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-10 text-center text-muted text-sm">
+                        <td colSpan={7} className="py-10 text-center text-muted text-sm">
                           No runners added yet.
                         </td>
                       </tr>
                     ) : (
-                      filteredRunners.map((r) => (
-                        <tr key={r.id} className="hover:bg-paper/60">
-                          <td className="py-3 px-4 font-mono tabular font-medium text-ink">
-                            #{r.bib_number}
-                          </td>
-                          <td className="py-3 px-4 text-ink">{r.full_name}</td>
-                          <td className="py-3 px-4 text-xs font-semibold uppercase text-muted">
-                            {r.category}
-                          </td>
-                          <td className="py-3 px-4 font-mono tabular text-xs text-muted">
-                            {r.whatsapp_number}
-                          </td>
-                          <td className="py-3 px-4 text-right space-x-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditingRunner({ ...r })}
-                              className="p-1.5 rounded hover:bg-paper text-muted hover:text-ink"
-                              title="Edit"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRunner(r)}
-                              className="p-1.5 rounded hover:bg-red-50 text-muted hover:text-signal"
-                              title="Delete"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                      filteredRunners.map((r) => {
+                        const status = r.msg_status || 'not_sent';
+                        return (
+                          <tr key={r.id} className="hover:bg-paper/60">
+                            <td className="py-3 px-4 font-mono tabular font-medium text-ink">
+                              #{r.bib_number}
+                            </td>
+                            <td className="py-3 px-4 text-ink">{r.full_name}</td>
+                            <td className="py-3 px-4 text-xs font-semibold uppercase text-muted">
+                              {r.category}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="font-mono tabular font-semibold text-ink">
+                                  {r.cert_code || '—'}
+                                </span>
+                                {r.cert_code && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCopyText(r.cert_code, `Copied code ${r.cert_code}`)
+                                    }
+                                    className="p-1 text-muted hover:text-ink"
+                                    title="Copy code"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRegenerateCode(r)}
+                                  className="p-1 text-muted hover:text-ink"
+                                  title="Generate new 6-digit code"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-mono tabular text-xs text-muted">
+                              {r.whatsapp_number}
+                            </td>
+                            <td className="py-3 px-4">
+                              <select
+                                value={status}
+                                onChange={(e) => handleUpdateRunnerMsgStatus(r.id, e.target.value)}
+                                className={`rounded-md border px-2 py-1 text-xs font-medium outline-none cursor-pointer ${
+                                  status === 'sent'
+                                    ? 'bg-mint-wash border-forest/25 text-forest'
+                                    : status === 'failed'
+                                      ? 'bg-red-50 border-signal/35 text-signal'
+                                      : 'bg-white border-rule text-muted'
+                                }`}
+                              >
+                                <option value="not_sent">Not sent</option>
+                                <option value="sent">Sent</option>
+                                <option value="failed">Failed</option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingRunner({ ...r })}
+                                className="p-1.5 rounded hover:bg-paper text-muted hover:text-ink"
+                                title="Edit"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRunner(r)}
+                                className="p-1.5 rounded hover:bg-red-50 text-muted hover:text-signal"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1318,6 +1495,32 @@ export default function Admin() {
                       placeholder="WhatsApp number"
                       className="w-full rounded-lg border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-ink"
                     />
+                    <div className="grid grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={editingRunner.cert_code || ''}
+                        onChange={(e) =>
+                          setEditingRunner((p) => ({
+                            ...p,
+                            cert_code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }))
+                        }
+                        placeholder="6-digit code"
+                        className="w-full rounded-lg border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-ink"
+                      />
+                      <select
+                        value={editingRunner.msg_status || 'not_sent'}
+                        onChange={(e) =>
+                          setEditingRunner((p) => ({ ...p, msg_status: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-ink"
+                      >
+                        <option value="not_sent">Not sent</option>
+                        <option value="sent">Sent</option>
+                        <option value="failed">Failed</option>
+                      </select>
+                    </div>
                   </div>
                   <div className="flex justify-end gap-2 pt-2">
                     <button
@@ -1340,6 +1543,26 @@ export default function Admin() {
               </div>
             )}
           </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* TAB 2B: WHATSAPP MESSAGES                                        */}
+        {/* ================================================================ */}
+        {activeTab === 'messages' && (
+          <MessagesTab
+            runners={runners}
+            logs={logs}
+            raceMap={raceMap}
+            timeFormat={timeFormat}
+            brand={brand}
+            messageSettings={messageSettings}
+            onSaveSettings={handleSaveMessageSettings}
+            onUpdateRunnerStatus={handleUpdateRunnerMsgStatus}
+            onBulkResetStatus={handleBulkResetMsgStatus}
+            onRegenerateCode={handleRegenerateCode}
+            onCopy={handleCopyText}
+            nowMs={nowMs}
+          />
         )}
 
         {/* ================================================================ */}

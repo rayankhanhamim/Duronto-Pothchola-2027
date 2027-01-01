@@ -13,7 +13,7 @@ import {
 export default function Certificate() {
   const { brand } = useBrand();
   const [bib, setBib] = useState('');
-  const [last4, setLast4] = useState('');
+  const [code, setCode] = useState('');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
@@ -56,14 +56,14 @@ export default function Certificate() {
     setSaveMsg('');
 
     const cleanBib = bib.trim();
-    const cleanLast4 = last4.replace(/\D/g, '');
+    const cleanCode = code.replace(/\D/g, '');
 
     if (!cleanBib) {
       setError('Please enter your bib number.');
       return;
     }
-    if (cleanLast4.length !== 4) {
-      setError('Please enter the last 4 digits of your WhatsApp number.');
+    if (cleanCode.length !== 6) {
+      setError('Please enter your 6-digit unique code from WhatsApp.');
       return;
     }
     if (!isSupabaseConfigured || !supabase) {
@@ -74,7 +74,7 @@ export default function Certificate() {
     setChecking(true);
     const { data, error: rpcError } = await supabase.rpc('verify_certificate', {
       p_bib: cleanBib,
-      p_last4: cleanLast4,
+      p_code: cleanCode,
     });
     setChecking(false);
 
@@ -84,7 +84,7 @@ export default function Certificate() {
     }
 
     if (!data?.found) {
-      setError('No runner matched that bib number and last 4 WhatsApp digits.');
+      setError('No runner matched that bib number and 6-digit code. Check your WhatsApp message and try again.');
       return;
     }
 
@@ -97,7 +97,7 @@ export default function Certificate() {
       return;
     }
 
-    setResult({ ...data, _last4: cleanLast4 });
+    setResult({ ...data, _code: cleanCode });
     setEditableName(data.full_name);
   };
 
@@ -107,7 +107,7 @@ export default function Certificate() {
     setSaveMsg('');
     const { data, error: rpcError } = await supabase.rpc('update_runner_name_by_cert', {
       p_bib: result.bib_number,
-      p_last4: result._last4,
+      p_code: result._code,
       p_new_name: editableName.trim(),
     });
     setSavingName(false);
@@ -145,7 +145,7 @@ export default function Certificate() {
                 Download your certificate
               </h1>
               <p className="text-sm text-muted leading-relaxed">
-                Enter your bib number and the last 4 digits of your WhatsApp number.
+                Enter your bib number and the 6-digit unique code sent to your WhatsApp.
               </p>
             </div>
 
@@ -166,16 +166,16 @@ export default function Certificate() {
 
               <div>
                 <label className="block text-sm font-medium text-ink mb-1.5">
-                  Last 4 digits of WhatsApp
+                  Unique 6-digit code
                 </label>
                 <input
                   type="text"
                   inputMode="numeric"
-                  maxLength={4}
-                  value={last4}
-                  onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="4821"
-                  className="w-full rounded-lg border border-rule px-3.5 py-2.5 text-base font-mono tabular tracking-[0.2em] text-ink outline-none focus:border-ink transition bg-white"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="482913"
+                  className="w-full rounded-lg border border-rule px-3.5 py-2.5 text-base font-mono tabular tracking-[0.22em] text-ink outline-none focus:border-ink transition bg-white"
                 />
               </div>
 
@@ -193,6 +193,10 @@ export default function Certificate() {
               >
                 {checking ? 'Checking...' : 'Find certificate'}
               </button>
+
+              <p className="text-xs text-muted">
+                Didn&apos;t receive your code? Contact the organizer on WhatsApp.
+              </p>
             </form>
           </div>
         ) : (

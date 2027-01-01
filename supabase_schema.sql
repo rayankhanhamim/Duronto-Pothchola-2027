@@ -33,6 +33,8 @@ values
 on conflict (id) do nothing;
 
 -- 1b. Runners (supports 3-digit, 4-digit, or 5-digit+ bib numbers as text)
+-- cert_code is a permanent unique 6-digit code auto-generated for each runner.
+-- msg_status tracks whether the WhatsApp announcement/code was sent ('not_sent', 'sent', 'failed').
 create table if not exists public.runners (
   id uuid primary key default gen_random_uuid(),
   bib_number text not null unique,
@@ -42,11 +44,64 @@ create table if not exists public.runners (
   whatsapp_last4 text generated always as (
     right(regexp_replace(whatsapp_number, '\D', '', 'g'), 4)
   ) stored,
+  cert_code text unique,
+  msg_status text not null default 'not_sent' check (msg_status in ('not_sent', 'sent', 'failed')),
+  msg_sent_at timestamptz null,
   created_at timestamptz not null default now()
 );
 
 create index if not exists idx_runners_category on public.runners(category);
 create index if not exists idx_runners_bib on public.runners(bib_number);
+
+-- Helper: generate a unique 6-digit numeric certificate code
+create or replace function public.generate_unique_cert_code()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_code text;
+begin
+  loop
+    v_code := lpad((floor(random() * 900000) + 100000)::int::text, 6, '0');
+    exit when not exists (select 1 from public.runners where cert_code = v_code);
+  end loop;
+  return v_code;
+end;
+$$;
+
+create or replace function public.assign_runner_cert_code()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.cert_code is null or trim(new.cert_code) = '' then
+    new.cert_code := public.generate_unique_cert_code();
+  else
+    new.cert_code := regexp_replace(trim(new.cert_code), '\D', '', 'g');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_runners_cert_code on public.runners;
+create trigger trg_runners_cert_code
+  before insert on public.runners
+  for each row execute function public.assign_runner_cert_code();
+
+-- 1b2. WhatsApp Message Template & Schedule Settings (single row id = 1, admin-only)
+create table if not exists public.message_settings (
+  id int primary key check (id = 1),
+  template_text text not null default '',
+  scheduled_at timestamptz null,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.message_settings (id, template_text)
+values (1, '')
+on conflict (id) do nothing;
 
 -- 1c. Volunteer Checkers (unlimited, universal links — category auto-matched by runner BIB)
 create table if not exists public.checkers (
@@ -162,6 +217,11 @@ create trigger trg_cert_settings_updated_at
 drop trigger if exists trg_site_settings_updated_at on public.site_settings;
 create trigger trg_site_settings_updated_at
   before update on public.site_settings
+  for each row execute function public.handle_updated_at();
+
+drop trigger if exists trg_message_settings_updated_at on public.message_settings;
+create trigger trg_message_settings_updated_at
+  before update on public.message_settings
   for each row execute function public.handle_updated_at();
 
 -- -----------------------------------------------------------------------------
@@ -432,10 +492,11 @@ begin
 end;
 $$;
 
--- 4d. Verify runner identity for Certificate Portal (Bib + Last 4 digits of WhatsApp)
+-- 4d. Verify runner identity for Certificate Portal (Bib + permanent unique 6-digit code)
+drop function if exists public.verify_certificate(text, text);
 create or replace function public.verify_certificate(
   p_bib text,
-  p_last4 text
+  p_code text
 )
 returns jsonb
 language plpgsql
@@ -448,21 +509,21 @@ declare
   v_log public.finish_logs%rowtype;
   v_race public.races%rowtype;
   v_clean_bib text;
-  v_clean_last4 text;
+  v_clean_code text;
   v_elapsed numeric;
   v_pace numeric;
 begin
   v_clean_bib := trim(coalesce(p_bib, ''));
-  v_clean_last4 := right(regexp_replace(coalesce(p_last4, ''), '\D', '', 'g'), 4);
+  v_clean_code := regexp_replace(coalesce(p_code, ''), '\D', '', 'g');
 
-  if v_clean_bib = '' or length(v_clean_last4) <> 4 then
+  if v_clean_bib = '' or length(v_clean_code) <> 6 then
     return jsonb_build_object('found', false, 'error', 'invalid_input');
   end if;
 
   select * into v_runner
   from public.runners
   where bib_number = v_clean_bib
-    and whatsapp_last4 = v_clean_last4
+    and cert_code = v_clean_code
   limit 1;
 
   if not found then
@@ -530,9 +591,10 @@ end;
 $$;
 
 -- 4e. Optional: Allow runner to save corrected name ONLY if admin enabled allow_name_save
+drop function if exists public.update_runner_name_by_cert(text, text, text);
 create or replace function public.update_runner_name_by_cert(
   p_bib text,
-  p_last4 text,
+  p_code text,
   p_new_name text
 )
 returns jsonb
@@ -543,7 +605,7 @@ as $$
 declare
   v_allow boolean;
   v_clean_bib text;
-  v_clean_last4 text;
+  v_clean_code text;
   v_clean_name text;
 begin
   select allow_name_save into v_allow from public.certificate_settings where id = 1;
@@ -552,17 +614,17 @@ begin
   end if;
 
   v_clean_bib := trim(coalesce(p_bib, ''));
-  v_clean_last4 := right(regexp_replace(coalesce(p_last4, ''), '\D', '', 'g'), 4);
+  v_clean_code := regexp_replace(coalesce(p_code, ''), '\D', '', 'g');
   v_clean_name := trim(coalesce(p_new_name, ''));
 
-  if v_clean_bib = '' or length(v_clean_last4) <> 4 or v_clean_name = '' then
+  if v_clean_bib = '' or length(v_clean_code) <> 6 or v_clean_name = '' then
     return jsonb_build_object('ok', false, 'error', 'invalid_input');
   end if;
 
   update public.runners
   set full_name = v_clean_name
   where bib_number = v_clean_bib
-    and whatsapp_last4 = v_clean_last4;
+    and cert_code = v_clean_code;
 
   if not found then
     return jsonb_build_object('ok', false, 'error', 'not_matched');
@@ -581,6 +643,7 @@ alter table public.checkers enable row level security;
 alter table public.finish_logs enable row level security;
 alter table public.certificate_settings enable row level security;
 alter table public.site_settings enable row level security;
+alter table public.message_settings enable row level security;
 
 -- Drop old policies so re-running is safe
 drop policy if exists "Public read races" on public.races;
@@ -592,6 +655,7 @@ drop policy if exists "Public read certificate_settings" on public.certificate_s
 drop policy if exists "Admin all certificate_settings" on public.certificate_settings;
 drop policy if exists "Public read site_settings" on public.site_settings;
 drop policy if exists "Admin all site_settings" on public.site_settings;
+drop policy if exists "Admin all message_settings" on public.message_settings;
 
 -- Races: public can read start times/names; only authenticated admin can modify
 create policy "Public read races" on public.races
@@ -624,14 +688,18 @@ create policy "Public read site_settings" on public.site_settings
 create policy "Admin all site_settings" on public.site_settings
   for all to authenticated using (true) with check (true);
 
+-- Message template & schedule settings: ONLY authenticated admin
+create policy "Admin all message_settings" on public.message_settings
+  for all to authenticated using (true) with check (true);
+
 -- Grants for Data API tables, view & RPCs
 grant usage on schema public to anon, authenticated;
 
 grant select on table public.races, public.certificate_settings, public.site_settings to anon, authenticated;
 grant insert, update, delete on table public.races, public.certificate_settings, public.site_settings to authenticated;
 
-revoke all on table public.runners, public.checkers, public.finish_logs from anon;
-grant select, insert, update, delete on table public.runners, public.checkers, public.finish_logs to authenticated;
+revoke all on table public.runners, public.checkers, public.finish_logs, public.message_settings from anon;
+grant select, insert, update, delete on table public.runners, public.checkers, public.finish_logs, public.message_settings to authenticated;
 
 grant select on public.public_results to anon, authenticated;
 grant execute on function public.get_server_time() to anon, authenticated;
