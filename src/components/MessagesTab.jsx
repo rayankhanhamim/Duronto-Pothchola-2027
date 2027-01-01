@@ -1,6 +1,8 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   Send,
+  Square,
   Save,
   Copy,
   Check,
@@ -8,6 +10,8 @@ import {
   RotateCcw,
   Clock,
   RefreshCw,
+  Smartphone,
+  ExternalLink,
 } from 'lucide-react';
 import {
   MESSAGE_PLACEHOLDERS,
@@ -25,6 +29,25 @@ const BIB_COLLECTION_PRESET = `Assalamu Alaikum [NAME],\n\nYour registration for
 
 const CERT_READY_PRESET = `Hi [NAME], congratulations on finishing [EVENT] ([CATEGORY])!\n\nBib Number: [BIB NUMBER]\nFinish Time: [FINISH TIME]\nYour Unique Code: [UNIC CODE]\n\nDownload your certificate here:\n[CERTIFICATE LINK]`;
 
+function LiveQrCanvas({ value }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    if (!canvasRef.current || !value) return;
+    QRCode.toCanvas(canvasRef.current, value, {
+      width: 240,
+      margin: 2,
+      color: { dark: '#14221E', light: '#FFFFFF' },
+    }).catch(() => {});
+  }, [value]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="rounded-lg border border-rule bg-white mx-auto block"
+    />
+  );
+}
+
 export default function MessagesTab({
   runners,
   logs,
@@ -33,6 +56,7 @@ export default function MessagesTab({
   brand,
   messageSettings,
   onSaveSettings,
+  onPatchSettings,
   onUpdateRunnerStatus,
   onBulkResetStatus,
   onRegenerateCode,
@@ -43,18 +67,49 @@ export default function MessagesTab({
   const [scheduleInput, setScheduleInput] = useState(
     toDateTimeLocalInput(messageSettings?.scheduled_at)
   );
+  const [targetCategory, setTargetCategory] = useState(
+    messageSettings?.target_category || 'all'
+  );
+  const [testPhone, setTestPhone] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'not_sent' | 'sent' | 'failed'
+  const [statusFilter, setStatusFilter] = useState('all');
   const [catFilter, setCatFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState('');
   const textareaRef = useRef(null);
 
+  // Sync schedule & target category when cleared/updated by the local sender
+  useEffect(() => {
+    setScheduleInput(toDateTimeLocalInput(messageSettings?.scheduled_at));
+  }, [messageSettings?.scheduled_at]);
+
+  useEffect(() => {
+    if (messageSettings?.target_category) {
+      setTargetCategory(messageSettings.target_category);
+    }
+  }, [messageSettings?.target_category]);
+
+  // Determine whether local WhatsApp sender heartbeat is alive (< 45s old)
+  const senderHeartbeatMs = messageSettings?.sender_heartbeat_at
+    ? new Date(messageSettings.sender_heartbeat_at).getTime()
+    : 0;
+  const heartbeatFresh = senderHeartbeatMs > 0 && nowMs - senderHeartbeatMs < 45000;
+  const rawStatus = messageSettings?.sender_status || 'offline';
+  const senderStatus =
+    rawStatus === 'qr_ready' && heartbeatFresh
+      ? 'qr_ready'
+      : heartbeatFresh
+        ? rawStatus
+        : 'offline';
+
+  const isConnected = senderStatus === 'connected' || senderStatus === 'sending';
+  const isSending = senderStatus === 'sending';
+  const isQrReady = senderStatus === 'qr_ready' && Boolean(messageSettings?.sender_qr);
+
   const savedScheduleIso = messageSettings?.scheduled_at || null;
   const countdown = savedScheduleIso ? formatCountdown(savedScheduleIso, nowMs) : '';
   const isDue = savedScheduleIso ? new Date(savedScheduleIso).getTime() <= nowMs : false;
 
-  // Earliest finish elapsed seconds per runner bib
   const finishByBib = useMemo(() => {
     const map = {};
     logs.forEach((l) => {
@@ -110,6 +165,7 @@ export default function MessagesTab({
     try {
       await onSaveSettings({
         template_text: template,
+        target_category: targetCategory,
         scheduled_at: scheduleInput ? fromDateTimeLocalInput(scheduleInput) : null,
       });
     } finally {
@@ -123,11 +179,40 @@ export default function MessagesTab({
     try {
       await onSaveSettings({
         template_text: template,
+        target_category: targetCategory,
         scheduled_at: null,
       });
     } finally {
       setSavingSettings(false);
     }
+  };
+
+  const handleTriggerSendAll = async () => {
+    if (!template.trim()) return;
+    // Save latest template & category first, then set send_requested = true
+    await onSaveSettings({
+      template_text: template,
+      target_category: targetCategory,
+      scheduled_at: scheduleInput ? fromDateTimeLocalInput(scheduleInput) : null,
+      send_requested: true,
+      stop_requested: false,
+    });
+  };
+
+  const handleStopBatch = async () => {
+    await onPatchSettings({ stop_requested: true, send_requested: false });
+  };
+
+  const handleSendTest = async (e) => {
+    e.preventDefault();
+    const clean = testPhone.trim();
+    if (!clean || !template.trim()) return;
+    await onSaveSettings({
+      template_text: template,
+      target_category: targetCategory,
+      test_phone: clean,
+    });
+    setTestPhone('');
   };
 
   const counts = useMemo(() => {
@@ -142,6 +227,16 @@ export default function MessagesTab({
     });
     return { total: runners.length, sent, notSent, failed };
   }, [runners]);
+
+  const targetUnsentCount = useMemo(
+    () =>
+      runners.filter((r) => {
+        if ((r.msg_status || 'not_sent') !== 'not_sent') return false;
+        if (targetCategory !== 'all' && r.category !== targetCategory) return false;
+        return Boolean(normalizeWhatsappForWaMe(r.whatsapp_number));
+      }).length,
+    [runners, targetCategory]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -159,13 +254,6 @@ export default function MessagesTab({
     });
   }, [runners, statusFilter, catFilter, search]);
 
-  const nextUnsent = useMemo(
-    () =>
-      filtered.find((r) => (r.msg_status || 'not_sent') !== 'sent') ||
-      runners.find((r) => (r.msg_status || 'not_sent') !== 'sent'),
-    [filtered, runners]
-  );
-
   const previewRunner = filtered[0] || runners[0] || {
     bib_number: '1024',
     full_name: 'Sample Runner',
@@ -174,14 +262,15 @@ export default function MessagesTab({
     whatsapp_number: '01700000000',
   };
 
-  const openWhatsAppForRunner = async (runner) => {
+  const openWhatsAppFallback = async (runner) => {
     const phone = normalizeWhatsappForWaMe(runner.whatsapp_number);
-    if (!phone) {
-      return;
-    }
+    if (!phone) return;
     const text = buildRunnerMessage(runner);
-    const url = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(
+      `https://wa.me/${phone}?text=${encodeURIComponent(text)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
     await onUpdateRunnerStatus(runner.id, 'sent');
   };
 
@@ -193,14 +282,157 @@ export default function MessagesTab({
 
   return (
     <div className="space-y-6">
-      {/* Message Template & Schedule */}
+      {/* 1. Live WhatsApp Connection & QR Panel */}
+      <div className="bg-white border border-rule rounded-xl p-5 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="space-y-1.5 flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Smartphone className="w-4 h-4 text-ink" />
+              <h2 className="font-display text-lg font-bold text-ink">
+                WhatsApp auto-sender
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+                  isSending
+                    ? 'bg-mint-wash text-forest border-forest/25'
+                    : isConnected
+                      ? 'bg-mint-wash text-forest border-forest/25'
+                      : isQrReady
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-paper text-muted border-rule'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isSending
+                      ? 'bg-signal animate-soft-pulse'
+                      : isConnected
+                        ? 'bg-forest'
+                        : isQrReady
+                          ? 'bg-amber-500 animate-soft-pulse'
+                          : 'bg-muted/60'
+                  }`}
+                />
+                {isSending
+                  ? 'Sending batch'
+                  : isConnected
+                    ? `Connected${messageSettings?.sender_phone ? ` · ${messageSettings.sender_phone}` : ''}`
+                    : isQrReady
+                      ? 'Scan QR code'
+                      : senderStatus === 'starting'
+                        ? 'Starting...'
+                        : 'Offline'}
+              </span>
+            </div>
+
+            {messageSettings?.sender_log && (
+              <p className="text-xs text-muted truncate">
+                {messageSettings.sender_log}
+              </p>
+            )}
+
+            {senderStatus === 'offline' && (
+              <div className="pt-2 space-y-1.5">
+                <p className="text-xs text-muted">
+                  Run this once in your Mac/PC Terminal to link WhatsApp and start automatic sending (QR shows both here and in Terminal):
+                </p>
+                <div className="inline-flex items-center gap-2 bg-paper border border-rule rounded-lg px-3 py-1.5 max-w-full">
+                  <code className="text-xs font-mono text-ink truncate">
+                    npm run whatsapp:auto
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => onCopy('npm run whatsapp:auto', 'Command copied.')}
+                    className="text-muted hover:text-ink shrink-0"
+                    title="Copy command"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Live Actions when Connected */}
+          {isConnected && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isSending ? (
+                <button
+                  type="button"
+                  onClick={handleStopBatch}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-signal text-white text-sm font-semibold transition hover:opacity-95"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  Stop batch
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleTriggerSendAll}
+                  disabled={!template.trim() || targetUnsentCount === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-white text-sm font-semibold transition hover:opacity-95 disabled:opacity-40"
+                  style={{ backgroundColor: brand.brand_color_hex }}
+                >
+                  <Send className="w-4 h-4" />
+                  Send {targetUnsentCount} unsent now
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Live QR Code inside Admin Panel */}
+        {isQrReady && (
+          <div className="mt-5 pt-5 border-t border-rule flex flex-col sm:flex-row items-center gap-6">
+            <LiveQrCanvas value={messageSettings.sender_qr} />
+            <div className="space-y-2 text-sm text-ink">
+              <h3 className="font-display font-bold text-base">
+                Link your WhatsApp account
+              </h3>
+              <ol className="list-decimal list-inside space-y-1 text-xs text-muted leading-relaxed">
+                <li>Open <strong>WhatsApp</strong> or <strong>WhatsApp Business</strong> on your phone.</li>
+                <li>Go to <strong>Settings → Linked Devices → Link a Device</strong>.</li>
+                <li>Point your phone camera at this QR code (works with the Terminal QR too).</li>
+              </ol>
+              <p className="text-[11px] text-muted">
+                Your session saves locally on your computer so you won&apos;t need to scan again next time.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Test Message Bar when Connected */}
+        {isConnected && !isSending && (
+          <form
+            onSubmit={handleSendTest}
+            className="mt-4 pt-4 border-t border-rule flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="text"
+              value={testPhone}
+              onChange={(e) => setTestPhone(e.target.value)}
+              placeholder="Send test message to (e.g. 01712345678)"
+              className="flex-1 min-w-[220px] rounded-lg border border-rule px-3 py-2 text-xs font-mono tabular outline-none focus:border-ink"
+            />
+            <button
+              type="submit"
+              disabled={!testPhone.trim() || !template.trim()}
+              className="px-3.5 py-2 rounded-lg border border-rule bg-paper hover:bg-rule/40 text-xs font-medium text-ink transition disabled:opacity-40"
+            >
+              Send test
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* 2. Message Template & Schedule */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 bg-white border border-rule rounded-xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-bold text-ink">Message template</h2>
               <p className="text-xs text-muted mt-0.5">
-                Write your event announcement, bib collection note, or certificate code message.
+                Write an event announcement, bib collection note, or certificate code message.
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs">
@@ -237,7 +469,6 @@ export default function MessagesTab({
             className="w-full rounded-lg border border-rule px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:border-ink resize-y"
           />
 
-          {/* Clickable placeholder tags */}
           <div className="space-y-1.5">
             <p className="text-xs text-muted">Click a tag to insert:</p>
             <div className="flex flex-wrap gap-1.5">
@@ -255,19 +486,38 @@ export default function MessagesTab({
             </div>
           </div>
 
-          {/* Schedule time */}
-          <div className="pt-4 border-t border-rule space-y-2">
-            <label className="block text-xs font-medium text-ink">
-              Schedule send time (optional)
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <input
-                type="datetime-local"
-                step="60"
-                value={scheduleInput}
-                onChange={(e) => setScheduleInput(e.target.value)}
-                className="flex-1 min-w-[200px] rounded-lg border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-ink bg-white"
-              />
+          {/* Target category + Schedule send time */}
+          <div className="pt-4 border-t border-rule space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-ink mb-1">
+                  Send to
+                </label>
+                <select
+                  value={targetCategory}
+                  onChange={(e) => setTargetCategory(e.target.value)}
+                  className="w-full rounded-lg border border-rule px-3 py-2 text-sm bg-white outline-none focus:border-ink"
+                >
+                  <option value="all">All (3K &amp; 6K)</option>
+                  <option value="3k">3K only</option>
+                  <option value="6k">6K only</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-ink mb-1">
+                  Schedule auto-send time (optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  step="60"
+                  value={scheduleInput}
+                  onChange={(e) => setScheduleInput(e.target.value)}
+                  className="w-full rounded-lg border border-rule px-3 py-2 text-sm font-mono tabular outline-none focus:border-ink bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {scheduleInput && (
                 <button
                   type="button"
@@ -281,20 +531,17 @@ export default function MessagesTab({
                 type="button"
                 onClick={handleSave}
                 disabled={savingSettings}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-sm font-medium shrink-0 transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-sm font-medium transition disabled:opacity-50"
                 style={{ backgroundColor: brand.main_color_hex }}
               >
                 <Save className="w-4 h-4" />
-                {savingSettings ? 'Saving...' : 'Save'}
+                {savingSettings ? 'Saving...' : 'Save template & time'}
               </button>
             </div>
-            <p className="text-[11px] text-muted">
-              Free WhatsApp links open your WhatsApp Business app one runner at a time so your number stays safe from bans. When the scheduled time arrives, this tab highlights &ldquo;Due now&rdquo; so you can send the queue immediately.
-            </p>
           </div>
         </div>
 
-        {/* Live Message Preview + Send Queue Summary */}
+        {/* Live Preview + Counts */}
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-white border border-rule rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -310,7 +557,7 @@ export default function MessagesTab({
             </div>
           </div>
 
-          <div className="bg-white border border-rule rounded-xl p-5 space-y-4">
+          <div className="bg-white border border-rule rounded-xl p-5 space-y-3">
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg bg-paper p-2.5">
                 <p className="text-lg font-bold font-mono tabular text-ink">{counts.notSent}</p>
@@ -341,24 +588,11 @@ export default function MessagesTab({
                 <span className="font-mono font-semibold">{countdown}</span>
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={() => nextUnsent && openWhatsAppForRunner(nextUnsent)}
-              disabled={!nextUnsent || !template.trim()}
-              className="w-full py-2.5 rounded-lg text-white text-sm font-semibold flex items-center justify-center gap-2 transition hover:opacity-95 disabled:opacity-40"
-              style={{ backgroundColor: brand.brand_color_hex }}
-            >
-              <Send className="w-4 h-4" />
-              {nextUnsent
-                ? `Send next unsent (#${nextUnsent.bib_number})`
-                : 'All runners marked sent'}
-            </button>
           </div>
         </div>
       </div>
 
-      {/* Runner Message Queue Table */}
+      {/* 3. Runner Queue Table */}
       <div className="bg-white border border-rule rounded-xl overflow-hidden">
         <div className="p-4 border-b border-rule flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -415,7 +649,7 @@ export default function MessagesTab({
               title="Reset all runners to Not sent for a new announcement"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reset all statuses
+              Reset statuses
             </button>
           </div>
         </div>
@@ -430,8 +664,8 @@ export default function MessagesTab({
                 <th className="py-3 px-4">Code</th>
                 <th className="py-3 px-4">WhatsApp</th>
                 <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Sent at</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-4">Sent / Note</th>
+                <th className="py-3 px-4 text-right">Manual</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-rule">
@@ -455,7 +689,7 @@ export default function MessagesTab({
                         {r.category}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1">
                           <span className="font-mono tabular font-semibold text-ink">
                             {r.cert_code || '—'}
                           </span>
@@ -489,10 +723,20 @@ export default function MessagesTab({
                           <option value="failed">Failed</option>
                         </select>
                       </td>
-                      <td className="py-3 px-4 font-mono tabular text-[11px] text-muted whitespace-nowrap">
-                        {r.msg_sent_at ? formatOfficialDate(r.msg_sent_at) : '—'}
+                      <td className="py-3 px-4 text-[11px] max-w-[200px]">
+                        {status === 'failed' && r.msg_error ? (
+                          <span className="text-signal truncate block" title={r.msg_error}>
+                            {r.msg_error}
+                          </span>
+                        ) : r.msg_sent_at ? (
+                          <span className="font-mono tabular text-muted whitespace-nowrap">
+                            {formatOfficialDate(r.msg_sent_at)}
+                          </span>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
                         <button
                           type="button"
                           onClick={() => handleCopyMessage(r)}
@@ -508,16 +752,12 @@ export default function MessagesTab({
                         </button>
                         <button
                           type="button"
-                          onClick={() => openWhatsAppForRunner(r)}
+                          onClick={() => openWhatsAppFallback(r)}
                           disabled={!hasPhone || !template.trim()}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-white text-xs font-medium transition hover:opacity-90 disabled:opacity-40"
-                          style={{
-                            backgroundColor:
-                              status === 'sent' ? '#5A6B65' : brand.brand_color_hex,
-                          }}
+                          title="Open in WhatsApp manually"
+                          className="p-1.5 rounded-md border border-rule bg-white hover:bg-paper text-muted hover:text-ink disabled:opacity-40 inline-flex items-center"
                         >
-                          <Send className="w-3 h-3" />
-                          {status === 'sent' ? 'Resend' : 'Send'}
+                          <ExternalLink className="w-3.5 h-3.5" />
                         </button>
                       </td>
                     </tr>

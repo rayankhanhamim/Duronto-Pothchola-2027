@@ -47,6 +47,7 @@ create table if not exists public.runners (
   cert_code text unique,
   msg_status text not null default 'not_sent' check (msg_status in ('not_sent', 'sent', 'failed')),
   msg_sent_at timestamptz null,
+  msg_error text null,
   created_at timestamptz not null default now()
 );
 
@@ -91,11 +92,21 @@ create trigger trg_runners_cert_code
   before insert on public.runners
   for each row execute function public.assign_runner_cert_code();
 
--- 1b2. WhatsApp Message Template & Schedule Settings (single row id = 1, admin-only)
+-- 1b2. WhatsApp Message Template, Schedule & Live Sender State (single row id = 1, admin-only)
 create table if not exists public.message_settings (
   id int primary key check (id = 1),
   template_text text not null default '',
   scheduled_at timestamptz null,
+  target_category text not null default 'all' check (target_category in ('all', '3k', '6k')),
+  send_requested boolean not null default false,
+  stop_requested boolean not null default false,
+  test_phone text null,
+  sender_status text not null default 'offline' check (sender_status in ('offline', 'starting', 'qr_ready', 'connected', 'sending', 'error')),
+  sender_qr text null,
+  sender_phone text null,
+  sender_name text null,
+  sender_log text null,
+  sender_heartbeat_at timestamptz null,
   updated_at timestamptz not null default now()
 );
 
@@ -744,7 +755,7 @@ do $$
 declare
   v_table text;
 begin
-  foreach v_table in array array['finish_logs', 'races', 'site_settings', 'certificate_settings']
+  foreach v_table in array array['finish_logs', 'races', 'site_settings', 'certificate_settings', 'message_settings', 'runners']
   loop
     if not exists (
       select 1

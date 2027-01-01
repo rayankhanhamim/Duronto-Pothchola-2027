@@ -95,7 +95,20 @@ export default function Admin() {
   const [checkers, setCheckers] = useState([]);
   const [logs, setLogs] = useState([]);
   const [certSettings, setCertSettings] = useState(null);
-  const [messageSettings, setMessageSettings] = useState({ template_text: '', scheduled_at: null });
+  const [messageSettings, setMessageSettings] = useState({
+    template_text: '',
+    scheduled_at: null,
+    target_category: 'all',
+    send_requested: false,
+    stop_requested: false,
+    test_phone: null,
+    sender_status: 'offline',
+    sender_qr: null,
+    sender_phone: null,
+    sender_name: null,
+    sender_log: null,
+    sender_heartbeat_at: null,
+  });
   const [toast, setToast] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
 
@@ -196,10 +209,7 @@ export default function Admin() {
     if (logsRes.data) setLogs(logsRes.data);
     if (certRes.data) setCertSettings(certRes.data);
     if (!msgRes.error && msgRes.data) {
-      setMessageSettings({
-        template_text: msgRes.data.template_text || '',
-        scheduled_at: msgRes.data.scheduled_at || null,
-      });
+      setMessageSettings(msgRes.data);
     }
     if (siteRes.data) {
       setBrandForm({
@@ -225,6 +235,9 @@ export default function Admin() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'finish_logs' }, () => loadAll())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'races' }, () => loadAll())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'runners' }, () => loadAll())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_settings' }, (payload) => {
+        if (payload.new) setMessageSettings(payload.new);
+      })
       .subscribe();
 
     return () => {
@@ -518,19 +531,36 @@ export default function Admin() {
   };
 
   const handleSaveMessageSettings = async (payload) => {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('message_settings')
-      .upsert({ id: 1, ...payload });
+      .upsert({ id: 1, ...payload })
+      .select()
+      .maybeSingle();
     if (error) {
-      if (/message_settings/.test(error.message || '')) {
-        showToast('Run the message_settings SQL snippet in Supabase SQL Editor first.');
+      if (/message_settings|target_category|send_requested|sender_/.test(error.message || '')) {
+        showToast('Run the WhatsApp sender SQL snippet in Supabase SQL Editor first.');
         return;
       }
       showToast(`Save failed: ${error.message}`);
       return;
     }
-    setMessageSettings(payload);
-    showToast('Message template & schedule saved.');
+    if (data) setMessageSettings(data);
+    else setMessageSettings((prev) => ({ ...prev, ...payload }));
+    if (payload.send_requested) showToast('Batch queued — sender starting...');
+    else if (payload.test_phone) showToast('Test message queued...');
+    else showToast('Message settings saved.');
+  };
+
+  const handlePatchMessageSettings = async (patch) => {
+    const { data, error } = await supabase
+      .from('message_settings')
+      .update(patch)
+      .eq('id', 1)
+      .select()
+      .maybeSingle();
+    if (error) return showToast(`Error: ${error.message}`);
+    if (data) setMessageSettings(data);
+    if (patch.stop_requested) showToast('Stop signal sent — pausing after current message.');
   };
 
   const handleCopyText = async (text, msg = 'Copied.') => {
@@ -1557,6 +1587,7 @@ export default function Admin() {
             brand={brand}
             messageSettings={messageSettings}
             onSaveSettings={handleSaveMessageSettings}
+            onPatchSettings={handlePatchMessageSettings}
             onUpdateRunnerStatus={handleUpdateRunnerMsgStatus}
             onBulkResetStatus={handleBulkResetMsgStatus}
             onRegenerateCode={handleRegenerateCode}
