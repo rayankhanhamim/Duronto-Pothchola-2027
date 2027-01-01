@@ -123,6 +123,7 @@ export default function Admin() {
   const [brandForm, setBrandForm] = useState({
     header_text: 'Duronto Pothchola 2027',
     logo_url: '',
+    logo_height_px: 52,
     poster_url: '',
     about_text: '',
     main_color_hex: '#0E473A',
@@ -131,6 +132,16 @@ export default function Admin() {
   const [savingBrand, setSavingBrand] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingPoster, setUploadingPoster] = useState(false);
+
+  // Start new marathon (full event reset) modal state
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetOptions, setResetOptions] = useState({
+    clearRunners: true,
+    clearCheckers: true,
+    clearPosterAndAbout: false,
+  });
+  const [resettingEvent, setResettingEvent] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -182,6 +193,7 @@ export default function Admin() {
       setBrandForm({
         header_text: siteRes.data.header_text || 'Duronto Pothchola 2027',
         logo_url: siteRes.data.logo_url || '',
+        logo_height_px: Math.min(160, Math.max(28, Number(siteRes.data.logo_height_px) || 52)),
         poster_url: siteRes.data.poster_url || '',
         about_text: siteRes.data.about_text || '',
         main_color_hex: siteRes.data.main_color_hex || '#0E473A',
@@ -598,26 +610,88 @@ export default function Admin() {
     }
   };
 
+  const handleResetWholeMarathon = async () => {
+    if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
+    setResettingEvent(true);
+    try {
+      // 1. Always erase all finish logs
+      const { error: logsErr } = await supabase
+        .from('finish_logs')
+        .delete()
+        .not('id', 'is', null);
+      if (logsErr) throw logsErr;
+
+      // 2. Always reset both 3K and 6K race start & end clocks
+      const { error: racesErr } = await supabase
+        .from('races')
+        .update({ start_time: null, end_time: null })
+        .in('id', ['3k', '6k']);
+      if (racesErr) throw racesErr;
+
+      // 3. Optionally erase all runners
+      if (resetOptions.clearRunners) {
+        const { error: runnersErr } = await supabase
+          .from('runners')
+          .delete()
+          .not('id', 'is', null);
+        if (runnersErr) throw runnersErr;
+      }
+
+      // 4. Optionally erase all volunteer checker links
+      if (resetOptions.clearCheckers) {
+        const { error: checkersErr } = await supabase
+          .from('checkers')
+          .delete()
+          .not('id', 'is', null);
+        if (checkersErr) throw checkersErr;
+      }
+
+      // 5. Optionally clear poster & About text
+      if (resetOptions.clearPosterAndAbout) {
+        const { error: siteErr } = await supabase
+          .from('site_settings')
+          .update({ poster_url: null, about_text: null })
+          .eq('id', 1);
+        if (siteErr && !/poster_url|about_text/.test(siteErr.message || '')) {
+          throw siteErr;
+        }
+        await refreshBrand();
+      }
+
+      setShowResetModal(false);
+      setResetConfirmText('');
+      setStartInputs({ '3k': '', '6k': '' });
+      await loadAll();
+      showToast('Marathon cleared — ready to start fresh!');
+    } catch (err) {
+      showToast(`Reset failed: ${err.message}`);
+    } finally {
+      setResettingEvent(false);
+    }
+  };
+
   const handleSaveBranding = async (e) => {
     e.preventDefault();
     if (!isValidHex(brandForm.main_color_hex) || !isValidHex(brandForm.brand_color_hex)) {
       return showToast('Enter valid 6-digit hex codes.');
     }
     setSavingBrand(true);
-    const { error } = await supabase.from('site_settings').upsert({
+    const payload = {
       id: 1,
       header_text: brandForm.header_text.trim() || 'Duronto Pothchola 2027',
       logo_url: brandForm.logo_url || null,
+      logo_height_px: Math.min(160, Math.max(28, Math.round(Number(brandForm.logo_height_px) || 52))),
       poster_url: brandForm.poster_url || null,
       about_text: brandForm.about_text || null,
       main_color_hex: brandForm.main_color_hex.toUpperCase(),
       brand_color_hex: brandForm.brand_color_hex.toUpperCase(),
-    });
+    };
+    const { error } = await supabase.from('site_settings').upsert(payload);
     setSavingBrand(false);
     if (error) {
-      if (/poster_url|about_text/.test(error.message || '')) {
+      if (/logo_height_px|poster_url|about_text/.test(error.message || '')) {
         return showToast(
-          'Database missing poster_url / about_text columns. Run the ALTER TABLE snippet from README/chat in Supabase SQL Editor.'
+          'Missing new site_settings columns. Run the ALTER TABLE snippet in Supabase SQL Editor.'
         );
       }
       return showToast(`Save failed: ${error.message}`);
@@ -806,6 +880,7 @@ export default function Admin() {
         {/* TAB 1: TIMERS                                                    */}
         {/* ================================================================ */}
         {activeTab === 'timers' && (
+          <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {races.map((race) => {
               const isEnded = Boolean(race.end_time);
@@ -953,6 +1028,32 @@ export default function Admin() {
                 </div>
               );
             })}
+          </div>
+
+          {/* Start New Marathon / Erase All Data Card */}
+          <div className="bg-white border border-signal/30 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="font-display text-lg font-bold text-ink">
+                Start a new marathon
+              </h3>
+              <p className="text-sm text-muted">
+                Erase finish logs, reset 3K &amp; 6K clocks, and optionally clear{' '}
+                <span className="tabular">{runners.length}</span> runners and{' '}
+                <span className="tabular">{checkers.length}</span> checker links to start completely empty.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setResetConfirmText('');
+                setShowResetModal(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-signal/40 bg-red-50 hover:bg-signal text-signal hover:text-white text-sm font-semibold transition shrink-0"
+            >
+              <Trash2 className="w-4 h-4" />
+              Erase &amp; start new
+            </button>
+          </div>
           </div>
         )}
 
@@ -1578,12 +1679,13 @@ export default function Admin() {
                 </p>
               </div>
 
-              <label className="block w-full min-h-[140px] rounded-lg border-2 border-dashed border-rule bg-paper hover:bg-rule/25 transition cursor-pointer flex flex-col items-center justify-center p-6 text-center">
+              <label className="block w-full min-h-[160px] rounded-lg border-2 border-dashed border-rule bg-paper hover:bg-rule/25 transition cursor-pointer flex flex-col items-center justify-center p-6 text-center">
                 {brandForm.logo_url ? (
                   <img
                     src={brandForm.logo_url}
                     alt="Logo preview"
-                    className="max-h-24 max-w-full w-auto object-contain"
+                    className="max-w-full w-auto object-contain transition-[height] duration-150"
+                    style={{ height: `${Math.min(160, Math.max(28, Number(brandForm.logo_height_px) || 52))}px` }}
                   />
                 ) : (
                   <div className="space-y-1.5">
@@ -1624,6 +1726,74 @@ export default function Admin() {
                   </button>
                 </div>
               )}
+
+              {/* Responsive Logo Size Bar */}
+              <div className="pt-4 border-t border-rule space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-ink">
+                    Header logo size
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-mono tabular text-muted">
+                      {brandForm.logo_height_px}px
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBrandForm((p) => ({ ...p, logo_height_px: 52 }))}
+                      className="text-xs text-muted hover:text-ink underline underline-offset-2"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-muted shrink-0">Small</span>
+                  <input
+                    type="range"
+                    min={28}
+                    max={160}
+                    step={2}
+                    value={brandForm.logo_height_px}
+                    onChange={(e) =>
+                      setBrandForm((p) => ({
+                        ...p,
+                        logo_height_px: Number(e.target.value),
+                      }))
+                    }
+                    className="flex-1 accent-forest cursor-pointer"
+                  />
+                  <span className="text-xs text-muted shrink-0">Big</span>
+                </div>
+
+                <div className="rounded-lg border border-rule bg-paper/60 px-4 py-3 flex items-center justify-between gap-4 overflow-hidden">
+                  {brandForm.logo_url ? (
+                    <img
+                      src={brandForm.logo_url}
+                      alt="Live header preview"
+                      className="w-auto max-w-[65%] object-contain object-left transition-[height] duration-100"
+                      style={{ height: `${brandForm.logo_height_px}px` }}
+                    />
+                  ) : (
+                    <span
+                      className="font-display font-bold truncate"
+                      style={{
+                        color: brandForm.main_color_hex,
+                        fontSize: `${Math.min(34, Math.round(brandForm.logo_height_px * 0.38))}px`,
+                      }}
+                    >
+                      {brandForm.header_text || 'Duronto Pothchola 2027'}
+                    </span>
+                  )}
+                  <div className="flex items-center gap-4 text-xs text-muted shrink-0">
+                    <span>Results</span>
+                    <span>Certificate</span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted">
+                  The top header grows and shrinks with this size automatically and scales down smoothly on narrow phones.
+                </p>
+              </div>
             </div>
 
             {/* Full-Width Home Page Poster */}
@@ -1746,6 +1916,122 @@ export default function Admin() {
               {savingBrand ? 'Saving...' : 'Save branding'}
             </button>
           </form>
+        )}
+
+        {/* Start New Marathon Confirmation Modal */}
+        {showResetModal && (
+          <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4">
+            <div className="bg-white border border-rule rounded-xl max-w-md w-full p-6 space-y-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-xl font-bold text-ink">
+                    Start a new marathon
+                  </h3>
+                  <p className="text-xs text-muted mt-1">
+                    This permanently erases the selected data from Supabase. Export a CSV backup first if you want to keep a record.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(false)}
+                  className="p-1 rounded hover:bg-paper"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportResultsCsv}
+                className="w-full py-2.5 rounded-lg border border-rule bg-paper hover:bg-rule/30 text-sm font-medium text-ink flex items-center justify-center gap-2 transition"
+              >
+                <Download className="w-4 h-4" />
+                Export CSV backup first
+              </button>
+
+              <div className="space-y-2.5 text-sm border-t border-b border-rule py-4">
+                <label className="flex items-start gap-2.5 text-ink">
+                  <input type="checkbox" checked readOnly disabled className="mt-1" />
+                  <span>
+                    Clear all finish logs (<span className="font-mono tabular">{logs.length}</span>) &amp; reset 3K/6K clocks
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearRunners}
+                    onChange={(e) =>
+                      setResetOptions((p) => ({ ...p, clearRunners: e.target.checked }))
+                    }
+                    className="mt-1"
+                  />
+                  <span>
+                    Clear all runners (<span className="font-mono tabular">{runners.length}</span>)
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearCheckers}
+                    onChange={(e) =>
+                      setResetOptions((p) => ({ ...p, clearCheckers: e.target.checked }))
+                    }
+                    className="mt-1"
+                  />
+                  <span>
+                    Clear all volunteer checker links (<span className="font-mono tabular">{checkers.length}</span>)
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 text-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearPosterAndAbout}
+                    onChange={(e) =>
+                      setResetOptions((p) => ({
+                        ...p,
+                        clearPosterAndAbout: e.target.checked,
+                      }))
+                    }
+                    className="mt-1"
+                  />
+                  <span>Also clear home poster &amp; About text (keeps logo &amp; certificate template)</span>
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-muted">
+                  Type <strong className="font-mono text-ink">RESET</strong> to confirm
+                </label>
+                <input
+                  type="text"
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder="RESET"
+                  className="w-full rounded-lg border border-rule px-3.5 py-2 text-sm font-mono uppercase tracking-wider outline-none focus:border-signal"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(false)}
+                  className="px-4 py-2 rounded-lg border border-rule bg-white hover:bg-paper text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetWholeMarathon}
+                  disabled={
+                    resettingEvent || resetConfirmText.trim().toUpperCase() !== 'RESET'
+                  }
+                  className="px-4 py-2 rounded-lg bg-signal text-white text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {resettingEvent ? 'Erasing...' : 'Erase & start fresh'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </main>
     </div>

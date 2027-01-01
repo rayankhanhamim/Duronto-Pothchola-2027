@@ -124,6 +124,7 @@ create table if not exists public.site_settings (
   id int primary key check (id = 1),
   header_text text not null default 'Duronto Pothchola 2027',
   logo_url text null,
+  logo_height_px int not null default 52 check (logo_height_px between 28 and 160),
   poster_url text null,
   about_text text null,
   main_color_hex text not null default '#0E473A',

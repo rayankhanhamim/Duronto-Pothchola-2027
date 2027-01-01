@@ -5,6 +5,7 @@ import { normalizeHex } from '../lib/timeUtils';
 const DEFAULT_BRAND = {
   header_text: 'Duronto Pothchola 2027',
   logo_url: '',
+  logo_height_px: 52,
   poster_url: '',
   about_text: '',
   main_color_hex: '#0E473A',
@@ -26,10 +27,17 @@ function applyBrandCssVars(brand) {
   }
 }
 
+function clampLogoHeight(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_BRAND.logo_height_px;
+  return Math.min(160, Math.max(28, Math.round(n)));
+}
+
 function mapRow(row) {
   return {
     header_text: row?.header_text || DEFAULT_BRAND.header_text,
     logo_url: row?.logo_url || '',
+    logo_height_px: clampLogoHeight(row?.logo_height_px),
     poster_url: row?.poster_url || '',
     about_text: row?.about_text || '',
     main_color_hex: normalizeHex(row?.main_color_hex, DEFAULT_BRAND.main_color_hex),
